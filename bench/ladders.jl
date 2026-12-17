@@ -1,0 +1,20 @@
+# Ladders: (problem, label, rungs). Each rung is the keyword NamedTuple passed to the problem
+# constructor (and to run_naive / run_aux). The first rung doubles as the warm-up.
+const LADDERS = [
+    ("lorenz_mean", "lorenz_mean_z", [(degree = d, observable = :z) for d in (2, 4, 6, 8)]),
+    ("lorenz_mean", "lorenz_mean_z2", [(degree = d, observable = :z2) for d in (2, 4, 6, 8)]),
+    ("lorenz96", "lorenz96_d2", [(n = n, degree = 2) for n in (8, 16, 32, 64, 128, 256, 512, 1024)]),
+    ("lorenz96", "lorenz96_x1_d2", [(n = n, degree = 2, observable = :x1sq) for n in (8, 16, 32, 64, 128, 256)]),
+    ("lorenz96", "lorenz96_d4", [(n = n, degree = 4) for n in (4, 6, 8, 12, 16, 24, 32, 48, 64)]),
+    ("lorenz96", "lorenz96_x1_d4", [(n = n, degree = 4, observable = :x1sq) for n in (4, 5, 6, 8, 12, 16, 24, 32)]),
+    ("kolmogorov", "kolmogorov_d2", [(kx = k[1], ky = k[2], degree = 2) for k in
+        ((1, 4), (2, 4), (3, 4), (4, 4), (5, 5), (6, 6), (7, 7), (8, 8), (10, 10), (12, 12), (16, 16))]),
+    ("ks_galerkin", "ks_d2", [(N = N, degree = 2) for N in (8, 16, 32, 64, 128, 256, 512)]),
+    ("ks_galerkin", "ks_d4", [(N = N, degree = 4) for N in (4, 6, 8, 10, 12, 16, 20, 24, 32)]),
+    ("barrier_time", "barrier_vdp", [(degree = d,) for d in (4, 6, 8, 10, 12, 14, 16, 18, 20)]),
+    ("lyapunov_sum", "le_duffing_k1", [(system = :duffing, k = 1, degx = a, degz = b) for (a, b) in
+        ((2, 0), (2, 2), (4, 0), (4, 2), (4, 4), (6, 2), (6, 4), (8, 2))]),
+    ("lyapunov_sum", "le_lorenz_k1", [(system = :lorenz, k = 1, degx = a, degz = b) for (a, b) in
+        ((2, 2), (3, 2), (4, 2), (5, 2), (6, 2), (8, 2))]),
+    ("period_lorenz", "period_lorenz", [(degree = d,) for d in (3, 4, 5, 6, 7, 8, 9, 10)]),
+]

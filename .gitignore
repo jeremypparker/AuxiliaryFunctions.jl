@@ -1,2 +1,3 @@
 Manifest.toml
 bench/results/*.log
+bench/results/logs/
