@@ -30,9 +30,13 @@ The pass pipeline used by `compile!` unless `set_passes!` was called:
 4. `SymmetryBlocks`  — character blocks for a declared abelian signed-permutation group
                        (rows on orbit representatives only);
 5. `SignBlocks`      — exact GF(2) sign-symmetry block-diagonalisation (unadapted conditions);
-6. `Scaling`         — power-of-two variable scaling (exact congruence; conditioning).
+6. `Scaling`         — power-of-two variable scaling (exact congruence; conditioning);
+7. `ForcedZeros`     — declared forced zeros (`forced_zeros!`), verified exactly; Gram bases
+                       restricted to exact face bases (no-op without hints; runs on scaled coordinates);
+8. `ParamFaces`      — exact faces of user PSD matrices exposed by eliminated rows (Q = N Q′ Nᵀ).
 """
-default_passes() = AbstractPass[CheckSymmetry(), Cancellation(), GramBasis(), SymmetryBlocks(), SignBlocks(), Scaling()]
+default_passes() = AbstractPass[CheckSymmetry(), Cancellation(), GramBasis(), SymmetryBlocks(), SignBlocks(), Scaling(),
+    ForcedZeros(), ParamFaces()]
 
 function run_passes!(ir::ProblemIR, passes)
     for p in passes
