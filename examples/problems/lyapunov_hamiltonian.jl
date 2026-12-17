@@ -156,7 +156,9 @@ function lyapunov_hamiltonian(; k = 1, degx = 2, degz = 2, E = 3)
             "its symplectic partner) on every ergodic measure without equilibria; hence M₃ = M₂ for the maxima over " *
             "invariant measures and the k = 3 problem must converge to the k = 2 value. f has quadratic terms, so there " *
             "is no x-parity restriction on bases (unlike the paper's system). The ball 2E + c − |x|² is redundant on " *
-            "{H = E} with c = $(HAM_BALL_C) ≥ max(|q|² − 2V)."
+            "{H = E} with c = $(HAM_BALL_C) ≥ max(|q|² − 2V); in fact 2V − |q|² + c is SOS for c ≥ 9.878e−5 (MOSEK, " *
+            "= the numerical global max), so 2E + c − |x|² = 2(E − H) + σ(q) lies in the quadratic module of the energy " *
+            "ideal and the ball multiplier can be dropped by a driver that works modulo H − E."
     make_problem(; name = "lyapunov_hamiltonian", kind = :lyapunov, params = (; k, degx, degz, E),
         n = nx + m, varnames = [["q1", "q2", "q3", "p1", "p2", "p3"]; ["z$(join(s))" for s in S]],
         dynamics = dyn, observable = Φ, direction = :upper, sets = (Ω = Ω,),
@@ -178,4 +180,4 @@ const HAM_LES = (λ = [0.16637, 0.06770, 0.00002, -0.00002, -0.06770, -0.16637],
                          (mean = 0.23409, sd = 0.00238, min = 0.23054, max = 0.23683)],
                  E = 3, T = 5e5, dt = 0.005, n_ic = 6)
 # Naive-chain bounds, (k, degx, degz) => bound (filled in from bench/results).
-const HAM_NAIVE = Dict{Tuple{Int,Int,Int},Float64}()
+const HAM_NAIVE = Dict{Tuple{Int,Int,Int},Float64}((1, 2, 0) => 3.0874329931359537)
