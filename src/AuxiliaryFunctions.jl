@@ -37,6 +37,7 @@ include("passes/gram_basis.jl")
 include("passes/cancellation.jl")
 include("passes/symmetry.jl")
 include("passes/scaling.jl")
+include("passes/symmetry_blocks.jl")
 
 include("lower.jl")
 include("compile.jl")
@@ -52,6 +53,6 @@ export compile!, compile_ir, compiled, stats, report, gram_values, coefficients,
 export @state, @timevar, @auxfunction, @condition
 # compiler / pass API
 export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passes, reparametrize!,
-    CheckSymmetry, Cancellation, GramBasis, SignBlocks, Scaling
+    CheckSymmetry, Cancellation, GramBasis, SymmetryBlocks, SignBlocks, Scaling
 
 end

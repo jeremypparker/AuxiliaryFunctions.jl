@@ -21,6 +21,7 @@ monos(p::SPoly) = keys(p.terms)
 coefftype(::SPoly{T}) where {T} = T
 Base.zero(::Type{SPoly{T,B}}) where {T,B} = SPoly{T,B}()
 Base.:(==)(p::SPoly, q::SPoly) = p.terms == q.terms
+Base.hash(p::SPoly, h::UInt) = hash(p.terms, hash(:SPoly, h))
 
 "acc[m] += c, dropping the entry if it cancels exactly."
 @inline function addto!(acc::Dict{PackedMono{B},T}, m::PackedMono{B}, c::T) where {T,B}

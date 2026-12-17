@@ -27,10 +27,12 @@ The pass pipeline used by `compile!` unless `set_passes!` was called:
                        decisions; solve them exactly (kernel reparametrisation);
 3. `GramBasis`       — Newton-polytope half-degree bases (free conditions) or full
                        Putinar bases (conditions on sets);
-4. `SignBlocks`      — exact GF(2) sign-symmetry block-diagonalisation;
-5. `Scaling`         — power-of-two variable scaling (exact congruence; conditioning).
+4. `SymmetryBlocks`  — character blocks for a declared abelian signed-permutation group
+                       (rows on orbit representatives only);
+5. `SignBlocks`      — exact GF(2) sign-symmetry block-diagonalisation (unadapted conditions);
+6. `Scaling`         — power-of-two variable scaling (exact congruence; conditioning).
 """
-default_passes() = AbstractPass[CheckSymmetry(), Cancellation(), GramBasis(), SignBlocks(), Scaling()]
+default_passes() = AbstractPass[CheckSymmetry(), Cancellation(), GramBasis(), SymmetryBlocks(), SignBlocks(), Scaling()]
 
 function run_passes!(ir::ProblemIR, passes)
     for p in passes

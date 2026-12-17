@@ -85,6 +85,19 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         rowof(m) = get!(rowid, m) do
             push!(monos, m); length(monos)
         end
+        # symmetry-adapted mode: rows only on orbit representatives (min monomial of a consistent orbit)
+        ogens = get(c.info, :orbit_gens, nothing)
+        ocache = OrbitCache{B}()
+        orep = Dict{Int,Union{Nothing,PackedMono{B}}}()
+        function isrep(m)
+            ogens === nothing && return true
+            id, _ = orbit_of!(ocache, ogens, m)
+            r = get!(orep, id) do
+                orb, ok = ocache.orbits[id]
+                ok ? minimum(keys(orb)) : nothing
+            end
+            return r == m
+        end
         # entries: (row, column key, value); column key: Int ≥ 1 → MOI var position in `vars`, 0 → constant
         vars = MOI.VariableIndex[]
         varpos = Dict{MOI.VariableIndex,Int}()
@@ -92,41 +105,72 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
             push!(vars, v); length(vars)
         end
         Ir = Int[]; Jc = Int[]; Vv = Float64[]; Vp = ModP[]
+        inexact_rows = Set{Int}()
         A = c.A
         rv = rowvals(A); nzv = nonzeros(A)
         for j in 1:size(A, 2), k in nzrange(A, j)
-            r = rowof(c.monos[rv[k]])
+            m = c.monos[rv[k]]
+            isrep(m) || continue
+            r = rowof(m)
             push!(Ir, r); push!(Jc, j == 1 ? 0 : posof(zidx[j-1])); push!(Vv, _f64(nzv[k])); push!(Vp, ModP(nzv[k]))
         end
         grams = Any[]
         bsizes = Int[]
         if c.sense == :ge
+            paircache = IdDict{Any,Any}()
             for blk in c.blocks
-                d = length(blk.basis)
-                Q = _psd_block(model, d)
-                push!(grams, Q); push!(bsizes, d)
                 g = blk.localiser == 0 ? nothing : c.localisers[blk.localiser]
-                for a in 1:d, b in a:d
-                    vi = posof(JuMP.index(_gram_entry(Q, a, b)))
-                    mult = a == b ? 1.0 : 2.0
-                    mab = monomul(blk.basis[a], blk.basis[b], w)
-                    if g === nothing
-                        push!(Ir, rowof(mab)); push!(Jc, vi); push!(Vv, -mult); push!(Vp, -ModP(Int(mult)))
-                    else
-                        for (γ, gc) in g.terms
-                            push!(Ir, rowof(monomul(γ, mab, w))); push!(Jc, vi); push!(Vv, -mult * _f64(gc))
-                            push!(Vp, -ModP(Int(mult)) * ModP(gc))
+                if blk.U === nothing
+                    d = length(blk.basis)
+                    Q = _psd_block(model, d)
+                    push!(grams, Q); push!(bsizes, d)
+                    for a in 1:d, b in a:d
+                        mult = a == b ? 1.0 : 2.0
+                        mab = monomul(blk.basis[a], blk.basis[b], w)
+                        vi = 0
+                        if g === nothing
+                            isrep(mab) || continue
+                            vi = posof(JuMP.index(_gram_entry(Q, a, b)))
+                            push!(Ir, rowof(mab)); push!(Jc, vi); push!(Vv, -mult); push!(Vp, -ModP(Int(mult)))
+                        else
+                            for (γ, gc) in g.terms
+                                gm = monomul(γ, mab, w)
+                                isrep(gm) || continue
+                                vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
+                                push!(Ir, rowof(gm)); push!(Jc, vi); push!(Vv, -mult * _f64(gc))
+                                push!(Vp, -ModP(Int(mult)) * ModP(gc))
+                            end
                         end
                     end
+                else
+                    _lower_adapted_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes, paircache, w)
                 end
             end
             for (k, basis) in enumerate(c.eqmults)
                 h = c.equalities[k]
-                for β in basis
-                    λ = JuMP.@variable(model, base_name = "λ")
-                    vi = posof(JuMP.index(λ))
-                    for (γ, hc) in h.terms
-                        push!(Ir, rowof(monomul(γ, β, w))); push!(Jc, vi); push!(Vv, -_f64(hc)); push!(Vp, -ModP(hc))
+                if ogens === nothing
+                    for β in basis
+                        λ = JuMP.@variable(model, base_name = "λ")
+                        vi = posof(JuMP.index(λ))
+                        for (γ, hc) in h.terms
+                            push!(Ir, rowof(monomul(γ, β, w))); push!(Jc, vi); push!(Vv, -_f64(hc)); push!(Vp, -ModP(hc))
+                        end
+                    end
+                else
+                    # invariant multiplier: one variable per consistent orbit (signed orbit sum)
+                    seenb = Set{PackedMono{B}}()
+                    for β in basis
+                        β in seenb && continue
+                        orb, ok = mono_orbit(ogens, β)
+                        union!(seenb, keys(orb))
+                        ok || continue
+                        λ = JuMP.@variable(model, base_name = "λ")
+                        vi = posof(JuMP.index(λ))
+                        for (β2, sβ) in orb, (γ, hc) in h.terms
+                            gm = monomul(γ, β2, w)
+                            isrep(gm) || continue
+                            push!(Ir, rowof(gm)); push!(Jc, vi); push!(Vv, -sβ * _f64(hc)); push!(Vp, -ModP(sβ) * ModP(hc))
+                        end
                     end
                 end
             end
@@ -138,7 +182,14 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         Mt = sparse(transpose(M))
         # dependent-row removal on the exact data (mod p), constant column last
         rowsP = _modp_rows(nr, Ir, [j == 0 ? nv + 1 : j for j in Jc], Vp)
-        keep, inconsistent = independent_rows(rowsP, nv + 1; constpos = nv + 1)
+        # rows carrying inexact (Float64 symmetry-adapted) coefficients are kept unconditionally
+        exact_idx = [r for r in 1:nr if !(r in inexact_rows)]
+        keep = trues(nr)
+        inconsistent = false
+        if !isempty(exact_idx)
+            k2, inconsistent = independent_rows(rowsP[exact_idx], nv + 1; constpos = nv + 1)
+            keep[exact_idx] .= k2
+        end
         inconsistent && @warn "condition $(c.name): exactly inconsistent rows (problem infeasible as posed)"
         kept = findall(keep)
         terms = MOI.VectorAffineTerm{Float64}[]
@@ -163,6 +214,82 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref))
     end
     return z, Hf, lowered, (time_ns() - t0) / 1e9
+end
+
+"""
+Lower a symmetry-adapted block: σ = mᵀ(U H U*)m (+ conjugate for Hermitian blocks).
+Only products landing on orbit representatives are matched (Q is invariant).
+"""
+function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows,
+        grams, bsizes, paircache, w) where {B}
+    basis = blk.basis
+    U = blk.U
+    k = size(U, 2)
+    # ordered pairs (a, b) whose product (times a localiser term) is a representative
+    pairs = get!(paircache, (basis, g)) do
+        bset = Dict(m => i for (i, m) in enumerate(basis))
+        out = Tuple{Int,Int,PackedMono{B},Float64}[]
+        for a in eachindex(basis), b in eachindex(basis)
+            mab = monomul(basis[a], basis[b], w)
+            if g === nothing
+                isrep(mab) && push!(out, (a, b, mab, 1.0))
+            else
+                for (γ, gc) in g.terms
+                    gm = monomul(γ, mab, w)
+                    isrep(gm) && push!(out, (a, b, gm, Float64(gc)))
+                end
+            end
+        end
+        out
+    end
+    Ut = sparse(transpose(U))          # columns of Ut = rows of U
+    rowsU = [(rowvals(Ut)[nzrange(Ut, a)], nonzeros(Ut)[nzrange(Ut, a)]) for a in 1:size(U, 1)]
+    f = blk.hermitian ? 2.0 : 1.0
+    # variables
+    if !blk.hermitian
+        X = _psd_block(model, k)
+        push!(grams, X); push!(bsizes, k)
+        xvar(p, q) = JuMP.index(_gram_entry(X, min(p, q), max(p, q)))
+        yvar = nothing
+    else
+        if k == 1
+            X = JuMP.@variable(model, lower_bound = 0.0)
+            push!(grams, X); push!(bsizes, 1)
+            xvar = (p, q) -> JuMP.index(X)
+            yvar = nothing
+        else
+            H = JuMP.@variable(model, [1:k, 1:k] in JuMP.HermitianPSDCone())
+            push!(grams, H); push!(bsizes, 2k)
+            _onevar(e) = (length(e.terms) == 1 || error("internal: Hermitian entry"); first(keys(e.terms)))
+            xvar = (p, q) -> JuMP.index(_onevar(real(H[min(p, q), max(p, q)])))
+            yvar = (p, q) -> JuMP.index(_onevar(imag(H[min(p, q), max(p, q)])))   # Y_pq for p < q
+        end
+    end
+    acc = Dict{Tuple{Int,Int},Float64}()        # (row, var position) => coefficient
+    for (a, b, prod, gc) in pairs
+        ia, va = rowsU[a]; ib, vb = rowsU[b]
+        (isempty(ia) || isempty(ib)) && continue
+        r = rowof(prod)
+        for (p, up) in zip(ia, va), (q, uq) in zip(ib, vb)
+            wv = up * conj(uq) * (f * gc)
+            if abs(real(wv)) > 1e-15
+                key = (r, posof(xvar(p, q)))
+                acc[key] = get(acc, key, 0.0) - real(wv)
+            end
+            if yvar !== nothing && p != q && abs(imag(wv)) > 1e-15
+                # H_pq = X_pq + i·Y_pq with Y antisymmetric; Re(H_pq·w) = X·Re w − Y_pq·Im w
+                sgn = p < q ? 1.0 : -1.0
+                key = (r, posof(yvar(p, q)))
+                acc[key] = get(acc, key, 0.0) + sgn * imag(wv)
+            end
+        end
+    end
+    for ((r, vi), v) in acc
+        abs(v) < 1e-14 && continue
+        push!(Ir, r); push!(Jc, vi); push!(Vv, v); push!(Vp, zero(ModP))
+        push!(inexact_rows, r)
+    end
+    return
 end
 
 "Sum triplets mod p into sorted sparse rows (exact structural copy of the matching system)."

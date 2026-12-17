@@ -26,11 +26,23 @@ function push_decision!(d::DecisionInfo, kind, v, f, e)
     return length(d.kind)
 end
 
-"A Gram block: the multiplier of localiser `localiser` (0 = the SOS part σ₀) in a monomial basis."
+"""
+A Gram block: the multiplier of localiser `localiser` (0 = the SOS part σ₀).
+
+`basis` is a monomial basis m. If `U === nothing` the block is Q ⪰ 0 on m
+(σ = mᵀQm). Otherwise `U` (|m| × k, complex) is a symmetry-adapted basis and
+σ = mᵀ(U H U*)m with H ⪰ 0 of size k (real symmetric if `!hermitian`; for a
+non-real character the block also stands for its conjugate, σ += conj, i.e.
+2·Re). Set by `SymmetryBlocks`.
+"""
 mutable struct GramBlock{B}
     localiser::Int
     basis::Vector{PackedMono{B}}
+    U::Union{Nothing,SparseMatrixCSC{ComplexF64,Int}}
+    hermitian::Bool
 end
+GramBlock{B}(localiser::Int, basis::Vector{PackedMono{B}}) where {B} = GramBlock{B}(localiser, basis, nothing, false)
+blocksize(b::GramBlock) = b.U === nothing ? length(b.basis) : size(b.U, 2)
 
 mutable struct ConditionIR{T,B}
     name::String
@@ -129,7 +141,7 @@ end
 function Base.show(io::IO, ir::ProblemIR{T,B}) where {T,B}
     println(io, "ProblemIR{$T, PackedMono{$B}}: $(ir.nvars) variables, $(length(ir.dec)) decisions → $(nreduced(ir)) reduced")
     for c in ir.conditions
-        bs = [length(b.basis) for b in c.blocks]
+        bs = [blocksize(b) for b in c.blocks]
         println(io, "  ", c.name, " (", c.sense, "): ", length(support_rows(c)), " support rows, ",
             length(c.localisers), " localisers, Gram blocks ", isempty(bs) ? "-" : summarize_blocks(bs))
     end

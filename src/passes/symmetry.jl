@@ -98,6 +98,7 @@ function run_pass!(p::SignBlocks, ir::ProblemIR{T,B}) where {T,B}
         for c in ir.conditions
             c.sense == :ge || continue
             isempty(c.blocks) && continue
+            any(b -> b.U !== nothing, c.blocks) && continue     # already symmetry-adapted
             append!(before, length(b.basis) for b in c.blocks)
             vars = Set{Int}(condition_vars(c))
             for b in c.blocks
