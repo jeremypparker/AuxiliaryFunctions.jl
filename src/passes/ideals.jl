@@ -125,11 +125,13 @@ the monomials of total degree ≤ (D − deg g_j)/2 that
   rectangular b(x) ⊗ z^{=s});
 * have degree in the *free* variables (those in no localiser or equality)
   between ⌈min/2⌉ and ⌊max/2⌋ of the support's free degree, and (without
-  localisers) per-variable exponents ≤ ⌊max/2⌋ (Newton box in directions the
-  set does not constrain);
+  localisers) lie in the half Newton polytope in the free directions: per-variable
+  box and random weights supported on free variables. The equalities have weight 0
+  in these directions, so for a real-radical ideal and standard-monomial bases the
+  usual Newton argument applies (a top form Σ h_top² ∈ I forces h_top = 0);
 * are standard monomials of the ideal (not divisible by a leading monomial).
 """
-function structured_gram_bases(c::ConditionIR{T,B}) where {T,B}
+function structured_gram_bases(c::ConditionIR{T,B}; nweights::Int = 40) where {T,B}
     M = PackedMono{B}
     S = support(c)
     D = cert_degree(c, S)
@@ -149,12 +151,23 @@ function structured_gram_bases(c::ConditionIR{T,B}) where {T,B}
     zset = hom === nothing ? Set{Int}() : Set(hom.vars)
     zs = hom === nothing ? 0 : hom.degree ÷ 2
     caps = Dict{Int,Int}()
-    if isempty(c.localisers)
+    weights = Tuple{Dict{Int,Int},Int,Int}[]       # (w, min_S w·α, max_S w·α), w supported on free vars
+    if isempty(c.localisers) && !isempty(S)
         for v in free
             caps[v] = maximum((count(==(v), indices(m)) for m in S); init = 0) ÷ 2
         end
+        rng = MersenneTwister(1)
+        for _ in 1:nweights
+            w = Dict(v => rand(rng, -3:3) for v in free)
+            vals = [_weight(w, m) for m in S]
+            push!(weights, (w, minimum(vals), maximum(vals)))
+        end
     end
     function ok(m)
+        for (w, lo, hi) in weights
+            2 * _weight(w, m) > hi && return false
+            2 * _weight(w, m) < lo && return false
+        end
         hom === nothing || count(in(zset), indices(m)) == zs || return false
         flo <= fdeg(m) <= fhi || return false
         for (v, e) in exponents(m)
