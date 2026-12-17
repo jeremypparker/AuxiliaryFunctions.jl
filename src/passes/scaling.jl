@@ -105,6 +105,13 @@ end
 
 function _auto_scales(ir::ProblemIR, p::Scaling)
     u = zeros(Int, ir.nvars)
+    # the time variable: scale its interval into [-1, 1] (monomials tᵏ stay O(1); the
+    # time-dependent barrier at degree ≥ 16 stalls otherwise)
+    iv = get(ir.options, :interval, nothing)
+    if ir.tvar > 0 && iv !== nothing
+        tm = max(abs(Float64(iv[1])), abs(Float64(iv[2])))
+        tm > 0 && (u[ir.tvar] = clamp(ceil(Int, log2(tm) - 1e-9), p.minlog2, p.maxlog2))
+    end
     dyn = get(ir.options, :dynamics, nothing)
     dyn === nothing && return u
     rms = simulate_rms(dyn; maxwork = p.maxwork)

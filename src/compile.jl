@@ -30,6 +30,7 @@ function _aux_optimize_hook(m::JuMP.Model; kwargs...)
         end
         all(iszero, u) && break
         unlower!(m, cp)
+        GC.gc()                     # release the stalled solver copy before re-lowering
         rescale!(cp.ir, u)
         t0 = time_ns()
         z, Hf, lowered, tl = lower!(m, cp.ir)

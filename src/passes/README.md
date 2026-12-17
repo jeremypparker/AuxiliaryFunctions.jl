@@ -60,13 +60,37 @@ dependent rows are removed (singleton-column peeling, then elimination mod
 p = 2⁶¹−1 on the remaining core). Gram blocks are `PSD` variables (size 1:
 nonnegative scalars). Exact data are rounded to Float64 once, here.
 
-**Orbit mode.** If `c.info[:orbit_gens]` is set (by `SymmetryBlocks`), every
+**Orbit-representative rows (built in).** If a declared generator moves
+variables (is not a pure sign change), `build_ir` builds every condition directly
+on orbit representatives (`src/ir/orbit_build.jl`): `c.monos` holds only the
+smallest monomial of each consistent orbit, `c.info[:orbit_rows] = true` and
+`c.info[:orbit_group] = G::SymGroup` (`src/core/group.jl`: enumerated group,
+`canon(G, m) → (rep, sign, orbitsize)`). Columns are computed from small seeds
+(e = φ·R(seed), op(e) = φ·R(op(seed))), so neither the full Lie(V) nor full
+orbits of rows are ever formed. Equivariance of the dynamics and invariance of
+all known data and sets are checked exactly at build time. Passes that need the
+whole support use `full_support(c)` (orbit closure) or work orbit-aware
+(`orbit_newton_basis`, `condition_vars` closes variables under G). **A pass that
+reads `c.monos`/`c.A` must expect representative rows when `:orbit_rows` is set.**
+Diagonal-only groups keep the old behaviour (all consistent monomials are rows).
+
+**Orbit mode.** If `c.info[:orbit_gens]` is set (by `SymmetryBlocks` or the build), every
 block's Gram matrix is group-invariant, so the identity is emitted only on
 orbit representatives (the smallest monomial of each sign-consistent orbit;
 inconsistent orbits carry no invariant coefficient), and each λ_k is an
 invariant orbit sum. Blocks with `U` contribute Float64 coefficients; rows
-holding such coefficients are kept without the exact dependency check. A pass
-that sets `:orbit_gens` must leave every block invariant.
+holding such coefficients are kept without the exact dependency check.
+Monomial blocks (`U === nothing`) in orbit mode need not be invariant: the
+lowering matches the orbit average R(σ) at each representative (each product
+landing on orbit O contributes sign/|O|), which is exact. Blocks with
+`ncomp = d > 1` (non-abelian irreps of dimension d) stand for Σᵢ Uᵢ H Uᵢ* with
+one shared H, Uᵢ = U[:, (i-1)k+1:ik].
+
+**Lowering extras.** Rows are equilibrated by powers of two. After a stalled
+solve (SLOW_PROGRESS, NUMERICAL_ERROR, …) the optimize hook rescales the IR
+exactly from the stalled Gram diagonal (x = 2^u y with Q_ββ·2^{2u·β} ≈ 1),
+re-lowers and re-solves (`src/rescale.jl`; `aux(m).options[:rescale_retries]`,
+default 2).
 
 ## Writing a pass
 
@@ -103,11 +127,11 @@ or by editing `default_passes()`. Rules:
 | pass | what it does | exact? |
 |---|---|---|
 | `CheckSymmetry` | verifies every declared `SignedPerm` leaves every reduced column, localiser and equality invariant (throws otherwise). The ansatz was Reynolds-averaged at build time (`symmetrize_table`), which this check justifies | yes |
-| `Cancellation` | rows of a `:ge` condition that no Gram product can reach (Newton basis, or degree > D with localisers), and all rows of multiplier-free `:eq` conditions, are linear constraints on the decisions; their exact affine kernel (mod-p elimination, rational reconstruction, exact verification) reparametrises the decisions; iterated to a fixpoint | yes |
+| `Cancellation` | (lean: `kernel_of_rows` reads the rows straight from CSC into flat mod-p rows; verified exactly on A·K; reduced decisions used by no condition and only by aux coefficients are fixed to 0) rows of a `:ge` condition that no Gram product can reach (Newton basis, or degree > D with localisers), and all rows of multiplier-free `:eq` conditions, are linear constraints on the decisions; their exact affine kernel (mod-p elimination, rational reconstruction, exact verification) reparametrises the decisions; iterated to a fixpoint | yes |
 | `GramBasis` | free conditions: outer half-Newton-polytope basis (per-variable/degree box + random weights) with iterated zero-diagonal pruning; conditions on sets: full bases of degree ⌊(D − deg g_j)/2⌋ | yes (outer approximation) |
-| `SymmetryBlocks` | for a declared *abelian* group of signed permutations (at least one non-diagonal generator; skipped otherwise): closes each basis under the group, splits it orbit by orbit into character vectors (Float64 joint eigenvectors), one block per character (non-real character pairs as one Hermitian block), and switches the condition to orbit mode | exact in exact arithmetic; the change of basis is Float64 |
+| `SymmetryBlocks` | for a declared group of signed permutations with at least one non-diagonal generator. *Abelian*: per-orbit character vectors (Float64 joint eigenvectors), one block per character (non-real pairs as one Hermitian block). *Non-abelian*: isotypic (Wedderburn) decomposition `isotypic_blocks` (`wedderburn.jl`): one block per irrep type with shared H across its d components (`ncomp`), real/complex/quaternionic types. Switches the condition to orbit mode | exact in exact arithmetic; the change of basis is Float64 |
 | `SignBlocks` | (skips conditions already adapted by `SymmetryBlocks`) computes the sign-symmetry group of each condition exactly over GF(2) (the kernel of the support's parity vectors) and splits every Gram block by character | yes |
-| `Scaling` | power-of-two variable scaling x = S·y (rows × s^α, localisers rescaled) with automatic scales from a short simulation, then power-of-two column balancing of the reduced decisions | yes (equivalent problem) |
+| `Scaling` | power-of-two variable scaling x = S·y (rows × s^α, localisers rescaled) with automatic scales from a short simulation (`:auto`), analytic Gram-diagonal estimates (`:gram`) or given log2 scales, then power-of-two column balancing of the reduced decisions | yes (equivalent problem) |
 
 ## Useful helpers
 
