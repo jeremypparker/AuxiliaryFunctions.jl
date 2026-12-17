@@ -41,6 +41,7 @@ include("passes/scaling.jl")
 include("passes/symmetry_blocks.jl")
 include("passes/homogenise.jl")
 include("passes/ideals.jl")
+include("passes/free_homogeneous.jl")
 
 include("lower.jl")
 include("compile.jl")
@@ -62,7 +63,7 @@ export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passe
 export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth, q,
     Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce
 # shifted spectrum, invariant sub-bundles, a posteriori checks (shifted.jl)
-export Subbundle, subbundle_basis, conserved_two_forms, primitive_subbundle, shifted_spectrum_bound,
+export FreeHomogeneous, Subbundle, subbundle_basis, conserved_two_forms, primitive_subbundle, shifted_spectrum_bound,
     shifted_feasibility, certificate_check
 
 end

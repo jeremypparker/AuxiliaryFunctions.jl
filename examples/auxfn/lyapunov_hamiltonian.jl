@@ -61,18 +61,31 @@ end
 # Rows are x-monomials × w-quadratic forms (21 at k = 1, 105 at k = 2, 3 with sub = :primitive)
 # instead of the projective formulation's w-quartic ones. degz is ignored (the metric is
 # quadratic in w; pass degz = 0 to keep the problem constructor cheap). Extra params: sub = :full | :primitive (default :primitive for k ≥ 2),
-# xdeg (certificate x-degree, default max(degx + 2, 4) so that the quartic H − E acts), cap,
+# ball = true (add the redundant ball 2E + c − |x|² ≥ 0 as a quadratic localiser: then the
+# default certificate degree is degx + 2, which the quartic H − E alone cannot use), xdeg
+# (certificate x-degree, default max(degx + 2, 4) so that the quartic H − E acts), proj = true
+# (degx = 0 only: impose the q-only shifted condition on {V(q) ≤ E}), cap,
 # lo, hi, rtol.
-const SHIFTED_KEYS = (:formulation, :sub, :xdeg, :cap, :lo, :hi, :rtol, :ball, :pweight, :scale)
+const SHIFTED_KEYS = (:formulation, :sub, :xdeg, :cap, :proj, :lo, :hi, :rtol, :ball, :pweight, :scale)
 
 function aux_lyapunov_hamiltonian_shifted(P, params)
     t0 = time()
     k = P.params.k
     degx = P.params.degx
     sub = get(params, :sub, k >= 2 ? :primitive : :full)
-    xdeg = get(params, :xdeg, max(degx + 2, 4))
+    useball = get(params, :ball, false)
+    xdeg = get(params, :xdeg, useball ? degx + 2 : max(degx + 2, 4))
     iseven(xdeg) || (xdeg += 1)
     energy = to_known(P.sets.Ω.eq[1])                 # H − E
+    domain = useball ? BasicSet(to_known(P.sets.Ω.ineq[1]); eqs = [energy]) : BasicSet(; eqs = [energy])
+    # constant metric: the shifted condition 2βU − AᵀU − UA only involves q (A = Df^[k], Df depends on
+    # q through Hess V), so impose it on the exact projection {V(q) ≤ E} of the energy surface (proj = true)
+    proj = get(params, :proj, false)
+    proj && degx != 0 && error("proj = true needs a constant metric (degx = 0)")
+    if proj
+        domain = BasicSet(P.hamiltonian.E - to_known(P.hamiltonian.V))
+        xdeg = get(params, :xdeg, 4)
+    end
     threads = get(params, :threads, 8)
     tl = Float64(get(params, :time_limit, 600.0))
     info = Dict{Symbol,Any}()
@@ -89,7 +102,8 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
         n = 6 + length(w)
         set_passes!(m, AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(), Cancellation(), GramBasis(),
                                     SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, n))])
-        (w = w, U = Poly(x; deg = 0:degx) ⊗ Homogeneous(w, 2), on = BasicSet(; eqs = [energy]), xdegree = xdeg)
+        (w = w, U = Poly(x; deg = 0:degx) ⊗ Homogeneous(w, 2), on = domain, xdegree = xdeg,
+         metric_xdegree = degx == 0 ? 0 : xdeg, metric_on = degx == 0 ? FreeSet() : domain)
     end
     configure = m -> begin
         set_attribute(m, "MSK_IPAR_NUM_THREADS", threads)
@@ -111,8 +125,8 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
     chk = certificate_check(m)
     chkstr = join([@sprintf("%s res %.1e eig %.1e", c.name, c.max_residual, c.min_eig) for c in chk], ", ")
     st = stats(m)
-    notes = @sprintf("shifted k=%d sub=%s m=%d xdeg=%d cap=%s: β=%.6g margin=%.3e → bound β−s/2C; ", k, sub,
-                     info[:m], xdeg, string(get(params, :cap, 100)), r.beta, r.margin) *
+    notes = @sprintf("shifted k=%d sub=%s m=%d xdeg=%d ball=%s proj=%s cap=%s: β=%.6g margin=%.3e → bound β−s/2C; ", k, sub,
+                     info[:m], xdeg, string(useball), string(proj), string(get(params, :cap, 100)), r.beta, r.margin) *
             "bisection ($(length(r.history)) SDPs, bracket [$(round(r.lo, sigdigits = 6)), $(round(r.hi, sigdigits = 6))]): " *
             hist * "; check: " * chkstr
     row = aux_row(P, params, m, r.bound, st.build_s + st.lower_s, total - st.build_s - st.lower_s; notes)

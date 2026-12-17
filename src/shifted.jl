@@ -242,7 +242,7 @@ _dyadic(x::Real, bits::Int = 20) = round(x * 2.0^bits) / 2.0^bits
 """
     shifted_spectrum_bound(setup; optimizer, lo, hi, cap = 100, atol = 1e-4, rtol = 1e-3,
                            margin_tol = 1e-7, maxiter = 40, configure = m -> nothing,
-                           verbose = false) -> NamedTuple
+                           verbose = false, smax = 1.0) -> NamedTuple
 
 Upper bound on the growth rate of a linear fibre by bisection on β (see the file
 header). `setup(m)` declares the states, the (linear) fibre and any passes on the
@@ -250,7 +250,9 @@ fresh model `m` and returns `(w = fibre vars, U = ansatz for wᵀU(x)w, on = set
 optionally with `capweight` (a polynomial c(x) ≥ 1 for unbounded sets; disables
 the Newton steps) and `xdegree` (the certificate degree in the state variables;
 default automatic, i.e. the degree of the rows; raise it to let an equality of
-higher degree, e.g. a quartic energy, act). `configure(m)` sets solver attributes.
+higher degree, e.g. a quartic energy, act), `metric_xdegree` and `metric_on` (degree
+and set for the metric and cap conditions; default the same as the shifted one;
+for a constant metric use 0 and `FreeSet()`). `configure(m)` sets solver attributes. `smax` caps the margin (`nothing`: uncapped).
 
 Returns `(bound, feasible, beta, margin, model, lo, hi, history)`: `bound` is
 β − s/(2C) (or β with a cap weight) for the last feasible β, `model` its solved
@@ -258,34 +260,58 @@ model (for `certificate_check`, `value`).
 """
 function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, cap::Real = 100,
         atol::Real = 1e-4, rtol::Real = 1e-3, margin_tol::Real = 1e-7, maxiter::Int = 40,
-        configure = m -> nothing, verbose::Bool = false)
+        configure = m -> nothing, verbose::Bool = false, smax = 1.0)
     lo, hi = Float64(lo), Float64(hi)
     history = NamedTuple[]
     best = nothing
+    failpt = Inf          # smallest β whose SDP failed numerically (unknown status)
+    nfail = 0
     for it in 1:maxiter
         (best !== nothing && hi - lo <= max(atol, rtol * abs(hi))) && break
         hi - lo <= atol / 4 && break
-        β = _dyadic((lo + hi) / 2)
-        (β <= lo || β >= hi) && (β = (lo + hi) / 2)
+        # a numerical failure says nothing about feasibility: probe between it and hi next
+        a = failpt < hi ? failpt : lo
+        β = _dyadic((a + hi) / 2)
+        (β <= a || β >= hi) && (β = (a + hi) / 2)
         t0 = time()
-        res = shifted_feasibility(setup, β; optimizer, cap, configure)
+        res = shifted_feasibility(setup, β; optimizer, cap, configure, smax)
         dt = time() - t0
         push!(history, (beta = β, status = res.status, margin = res.margin, seconds = dt))
         verbose && @info "shifted bisection" it β res.status res.margin dt
-        if res.solved && res.margin > margin_tol
+        if !res.solved
+            nfail += 1
+            nfail >= 3 && break
+            failpt = β
+            continue
+        end
+        nfail = 0
+        failpt = Inf
+        if res.margin > margin_tol
             best = (beta = β, margin = res.margin, model = res.model, newton = res.newton)
             hi = res.newton ? β - res.margin / (2cap) : β
             lo = min(lo, hi)
         else
-            step = (res.solved && res.newton && res.margin < 0) ? -res.margin / (2cap) : 0.0
+            step = (res.newton && res.margin < 0) ? -res.margin / (2cap) : 0.0
             lo = min(max(lo, β + step), hi)
         end
+        GC.gc()
     end
     best === nothing && return (bound = NaN, feasible = false, beta = NaN, margin = NaN, model = nothing,
                                 lo = lo, hi = hi, history = history)
     bnd = best.newton ? best.beta - best.margin / (2cap) : best.beta
     return (bound = bnd, feasible = true, beta = best.beta, margin = best.margin, model = best.model,
             lo = lo, hi = hi, history = history)
+end
+
+"Insert `FreeHomogeneous()` before `GramBasis` in the model's pass list (rows are fibre-quadratic)."
+function _ensure_free_homogeneous!(m)
+    p = aux(m)
+    pl = p.passes === nothing ? default_passes() : collect(AbstractPass, p.passes)
+    any(x -> x isa FreeHomogeneous, pl) && return
+    i = findfirst(x -> x isa GramBasis, pl)
+    i === nothing || insert!(pl, i, FreeHomogeneous())
+    p.passes = pl
+    return
 end
 
 """
@@ -310,21 +336,29 @@ end
 One feasibility SDP of the shifted-spectrum bisection: maximise the margin s
 (see `shifted_spectrum_bound`). Returns `(solved, status, margin, model, newton)`.
 """
-function shifted_feasibility(setup::Function, β::Real; optimizer, cap::Real = 100, configure = m -> nothing)
+function shifted_feasibility(setup::Function, β::Real; optimizer, cap::Real = 100, configure = m -> nothing,
+        smax = 1.0)
     m = AuxModel(optimizer)
     JuMP.set_silent(m)
     configure(m)
     spec = setup(m)
+    _ensure_free_homogeneous!(m)
     w = spec.w
     U = auxfunction!(m, :U, spec.U)
     qw = KnownPoly(q(w))
     capw = get(spec, :capweight, nothing)
     s = JuMP.@variable(m, base_name = "margin")
+    # capping the margin keeps the optimal face full-dimensional at clearly feasible β
+    # (maximising s alone pushes U onto the cap and stalls interior-point methods)
+    smax === nothing || JuMP.@constraint(m, s <= smax)
     xd = get(spec, :xdegree, nothing)                  # certificate x-degree (rows are w-quadratic)
     D = xd === nothing ? nothing : xd + 2
-    condition!(m, U - qw >= 0; on = spec.on, name = "metric", degree = D)
+    mxd = get(spec, :metric_xdegree, xd)               # the same for the metric and cap conditions
+    Dm = mxd === nothing ? nothing : mxd + 2
+    mon = get(spec, :metric_on, spec.on)
+    condition!(m, U - qw >= 0; on = mon, name = "metric", degree = Dm)
     capq = capw === nothing ? exact(cap) * qw : exact(cap) * (KnownPoly(capw) * qw)
-    condition!(m, capq - U >= 0; on = spec.on, name = "cap", degree = D)
+    condition!(m, capq - U >= 0; on = mon, name = "cap", degree = Dm)
     condition!(m, 2 * exact(β) * U - Lie(U) - s * qw >= 0; on = spec.on, name = "shifted", degree = D)
     JuMP.@objective(m, Max, s)
     JuMP.optimize!(m)

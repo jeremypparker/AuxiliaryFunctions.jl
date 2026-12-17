@@ -32,6 +32,9 @@ const LADDERS = [
     ("lyapunov_hamiltonian", "le_ham_k1_shift", [(k = 1, degx = a, degz = 0, formulation = :shifted) for a in (0, 2, 4)]),
     ("lyapunov_hamiltonian", "le_ham_k2_shift", [(k = 2, degx = a, degz = 0, formulation = :shifted) for a in (0, 2)]),
     ("lyapunov_hamiltonian", "le_ham_k3_shift", [(k = 3, degx = a, degz = 0, formulation = :shifted) for a in (0, 2)]),
+    ("lyapunov_hamiltonian", "le_ham_k1_shift_ball", [(k = 1, degx = a, degz = 0, formulation = :shifted, ball = true) for a in (0, 2)]),
+    ("lyapunov_hamiltonian", "le_ham_k23_shift_ball", [(k = k, degx = 0, degz = 0, formulation = :shifted, ball = true) for k in (2, 3)]),
+    ("lyapunov_hamiltonian", "le_ham_shift_proj", [(k = k, degx = 0, degz = 0, formulation = :shifted, proj = true) for k in (1, 2, 3)]),
     ("lyapunov_hamiltonian", "le_ham_k23_shift_full", [(k = k, degx = 0, degz = 0, formulation = :shifted, sub = :full) for k in (2, 3)]),
     # P8: generic 3-dof Hamiltonian at E = 3; repo's (degx, degz) grid, k = 1, 2, 3 (sums of top k LEs)
     [("lyapunov_hamiltonian", "le_ham_k$k", [(k = k, degx = a, degz = b) for (a, b) in
