@@ -43,7 +43,7 @@ so the lift is always available for value recovery and for the verifier.
 | `localisers` | g_j ≥ 0, Putinar multipliers σ_j·g_j |
 | `equalities` | h_k = 0, free polynomial multipliers λ_k·h_k |
 | `degree` | certificate degree D (0 = automatic: even ceiling of the largest degree) |
-| `blocks` | `GramBlock(localiser, basis)`: localiser 0 is σ₀; set by `GramBasis`, split by `SignBlocks` |
+| `blocks` | `GramBlock(localiser, basis, U, hermitian)`: localiser 0 is σ₀; set by `GramBasis`, split by `SignBlocks`. `U === nothing` means a monomial block (Gram matrix Q over `basis`); otherwise the block's Gram matrix is `U·H·U*` with `H ⪰ 0` of size `size(U,2)` (`blocksize(b)`), and `hermitian` means H is complex Hermitian and the block also stands for its conjugate (σ gets 2·Re) |
 | `eqmults` | monomial basis of each λ_k |
 | `info` | free-form per-condition metadata |
 
@@ -60,6 +60,14 @@ dependent rows are removed (singleton-column peeling, then elimination mod
 p = 2⁶¹−1 on the remaining core). Gram blocks are `PSD` variables (size 1:
 nonnegative scalars). Exact data are rounded to Float64 once, here.
 
+**Orbit mode.** If `c.info[:orbit_gens]` is set (by `SymmetryBlocks`), every
+block's Gram matrix is group-invariant, so the identity is emitted only on
+orbit representatives (the smallest monomial of each sign-consistent orbit;
+inconsistent orbits carry no invariant coefficient), and each λ_k is an
+invariant orbit sum. Blocks with `U` contribute Float64 coefficients; rows
+holding such coefficients are kept without the exact dependency check. A pass
+that sets `:orbit_gens` must leave every block invariant.
+
 ## Writing a pass
 
 ```julia
@@ -74,7 +82,7 @@ function AuxiliaryFunctions.run_pass!(p::MyPass, ir::ProblemIR)
 end
 ```
 
-Install it with `set_passes!(m, [CheckSymmetry(), MyPass(), Cancellation(), GramBasis(), SignBlocks(), Scaling()])`
+Install it with `set_passes!(m, [CheckSymmetry(), MyPass(), Cancellation(), GramBasis(), SymmetryBlocks(), SignBlocks(), Scaling()])`
 or by editing `default_passes()`. Rules:
 
 1. **Exact.** A pass may not change the optimum over the chosen cone, unless it
@@ -85,8 +93,8 @@ or by editing `default_passes()`. Rules:
    support; passes that shrink the decision space belong before it. Passes that
    act on blocks (isotypic splitting, face restriction of Gram bases, forced
    zeros) run after `GramBasis` and before `Scaling`. If you change a block's
-   basis to a non-monomial basis, extend `lower.jl` (a `GramBlock` is currently
-   a monomial basis; a change-of-basis field is the intended extension).
+   basis to a non-monomial basis, set `U` (see `SymmetryBlocks`); `lower.jl`
+   currently lowers `U`-blocks only in orbit mode.
 4. **Log once** with `log!`; put machine-readable results in `data` (they are
    kept in `ir.log`, shown by `report(m)`, and summarised in benchmark notes).
 
@@ -97,7 +105,8 @@ or by editing `default_passes()`. Rules:
 | `CheckSymmetry` | verifies every declared `SignedPerm` leaves every reduced column, localiser and equality invariant (throws otherwise). The ansatz was Reynolds-averaged at build time (`symmetrize_table`), which this check justifies | yes |
 | `Cancellation` | rows of a `:ge` condition that no Gram product can reach (Newton basis, or degree > D with localisers), and all rows of multiplier-free `:eq` conditions, are linear constraints on the decisions; their exact affine kernel (mod-p elimination, rational reconstruction, exact verification) reparametrises the decisions; iterated to a fixpoint | yes |
 | `GramBasis` | free conditions: outer half-Newton-polytope basis (per-variable/degree box + random weights) with iterated zero-diagonal pruning; conditions on sets: full bases of degree ⌊(D − deg g_j)/2⌋ | yes (outer approximation) |
-| `SignBlocks` | computes the sign-symmetry group of each condition exactly over GF(2) (the kernel of the support's parity vectors) and splits every Gram block by character | yes |
+| `SymmetryBlocks` | for a declared *abelian* group of signed permutations (at least one non-diagonal generator; skipped otherwise): closes each basis under the group, splits it orbit by orbit into character vectors (Float64 joint eigenvectors), one block per character (non-real character pairs as one Hermitian block), and switches the condition to orbit mode | exact in exact arithmetic; the change of basis is Float64 |
+| `SignBlocks` | (skips conditions already adapted by `SymmetryBlocks`) computes the sign-symmetry group of each condition exactly over GF(2) (the kernel of the support's parity vectors) and splits every Gram block by character | yes |
 | `Scaling` | power-of-two variable scaling x = S·y (rows × s^α, localisers rescaled) with automatic scales from a short simulation, then power-of-two column balancing of the reduced decisions | yes (equivalent problem) |
 
 ## Useful helpers

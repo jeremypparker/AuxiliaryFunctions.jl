@@ -16,7 +16,7 @@
 # `:auto` scales: a short adaptive RK4 simulation of the declared dynamics from
 # a small random state estimates the RMS size of each state variable on the
 # attractor (max |x_i| over the second half); log2 scales are its rounded logarithms (averaged over orbits of the
-# declared symmetries, clamped). This is a conditioning heuristic only: any
+# declared symmetries, clamped to [minlog2, maxlog2] and to at most `spread` below the largest). This is a conditioning heuristic only: any
 # scales give an exactly equivalent problem. If the simulation blows up or
 # would be too expensive, no scaling is applied.
 
@@ -24,6 +24,7 @@ Base.@kwdef struct Scaling <: AbstractPass
     scales::Any = :auto          # :auto, a vector of log2 scales per variable, or nothing
     minlog2::Int = -4
     maxlog2::Int = 8
+    spread::Int = 0              # no state scale more than 2^spread below the largest (0: uniform)
     maxwork::Float64 = 3e8       # flop budget for the simulation
 end
 
@@ -125,6 +126,11 @@ function _auto_scales(ir::ProblemIR, p::Scaling)
         v = sum(lr[idx]) / length(idx)
         u[idx] .= clamp(round(Int, v), p.minlog2, p.maxlog2)
     end
+    # strongly damped variables (tiny on the attractor) would otherwise get tiny
+    # scales that wreck conditioning of energy-like certificates (KS N = 64 is
+    # SLOW_PROGRESS with spread ≥ 1, OPTIMAL uniform; Lorenz is fine uniform)
+    top = maximum(u[1:n])
+    u[1:n] .= max.(u[1:n], top - p.spread)
     return u
 end
 
