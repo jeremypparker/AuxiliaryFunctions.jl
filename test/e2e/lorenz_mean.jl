@@ -1,7 +1,7 @@
 # Lorenz time averages: ⟨z⟩ ≤ ρ − 1 = 27 is sharp (equilibria), at every degree.
 # The naive chain returns SLOW_PROGRESS for degree ≥ 4 (bench/results/lorenz_mean.csv).
 include(joinpath(@__DIR__, "common.jl"))
-include(joinpath(@__DIR__, "..", "..", "examples", "aux", "lorenz_mean.jl"))
+include(joinpath(@__DIR__, "..", "..", "examples", "auxfn", "lorenz_mean.jl"))
 @testset "e2e lorenz_mean" begin
     for d in (2, 4, 6, 8)
         r = run_aux(e2e((degree = d, observable = :z)))

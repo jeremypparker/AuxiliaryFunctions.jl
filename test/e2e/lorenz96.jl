@@ -1,7 +1,7 @@
 # Lorenz-96 mean energy per site: the uniform equilibrium x = F gives Φ = F²/2 = 32,
 # and V = E already proves ⟨Φ⟩ ≤ F²/2, so every degree gives exactly 32.
 include(joinpath(@__DIR__, "common.jl"))
-include(joinpath(@__DIR__, "..", "..", "examples", "aux", "lorenz96.jl"))
+include(joinpath(@__DIR__, "..", "..", "examples", "auxfn", "lorenz96.jl"))
 @testset "e2e lorenz96" begin
     for n in (8, 32)
         r = run_aux(e2e((n = n, degree = 2)))
