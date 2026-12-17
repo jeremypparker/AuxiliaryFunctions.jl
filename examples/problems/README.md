@@ -167,7 +167,7 @@ Kolmogorov was also checked against the FFT right-hand side in galerkin.jl (rel.
 ## 7. Run entry points (bench harness)
 
 - `examples/naive/<name>.jl` defines `run_naive(params::NamedTuple) -> row`.
-- `examples/aux/<name>.jl` defines `run_aux(params::NamedTuple) -> row`.
+- `examples/auxfn/<name>.jl` defines `run_aux(params::NamedTuple) -> row`.
 
 `params` is exactly the keyword set for the problem constructor plus optional
 method keys (`time_limit`, `threads`). Each script `include`s

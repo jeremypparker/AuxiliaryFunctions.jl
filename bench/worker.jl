@@ -3,7 +3,8 @@
 # and writes repr(row) to <outfile>.
 method, problem, pstr, warm, outfile = ARGS
 params = eval(Meta.parse(pstr))
-script = joinpath(@__DIR__, "..", "examples", method, problem * ".jl")
+mdir = method == "aux" ? "auxfn" : method          # `aux` is a reserved name on Windows
+script = joinpath(@__DIR__, "..", "examples", mdir, problem * ".jl")
 include(script)
 runner = method == "naive" ? :run_naive : :run_aux
 f = getfield(Main, runner)
