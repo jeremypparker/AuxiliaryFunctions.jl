@@ -62,6 +62,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         z[j] = JuMP.@variable(model, base_name = "z$j")
     end
     # link the remaining user scalars: s_i = H[i,1] + Σ_j H[i,j+1] z_j
+    links = Any[]
     for i in 1:N
         (ir.dec.kind[i] == :scalar && !reused_scalar[i]) || continue
         expr = JuMP.AffExpr(0.0)
@@ -73,8 +74,11 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                 JuMP.add_to_expression!(expr, v, z[j-1])
             end
         end
-        JuMP.@constraint(model, ir.dec.jumpvar[i] == expr)
+        push!(links, JuMP.@constraint(model, ir.dec.jumpvar[i] == expr))
     end
+    ir.options[:link_constraints] = links
+    mvars = JuMP.VariableRef[]
+    ir.options[:multiplier_vars] = mvars
     zidx = [z[j] isa JuMP.VariableRef ? JuMP.index(z[j]) : error("internal: non-variable z") for j in 1:nz]
     # ---- conditions
     lowered = LoweredCondition[]
@@ -144,7 +148,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                 h = c.equalities[k]
                 if ogens === nothing
                     for β in basis
-                        λ = JuMP.@variable(model, base_name = "λ")
+                        λ = JuMP.@variable(model, base_name = "λ"); push!(mvars, λ)
                         vi = posof(JuMP.index(λ))
                         for (γ, hc) in h.terms
                             push!(Ir, rowof(monomul(γ, β, w))); push!(Jc, vi); push!(Vv, -_f64(hc)); push!(Vp, -ModP(hc))
@@ -158,7 +162,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                         orb, ok = mono_orbit(ogens, β)
                         union!(seenb, keys(orb))
                         ok || continue
-                        λ = JuMP.@variable(model, base_name = "λ")
+                        λ = JuMP.@variable(model, base_name = "λ"); push!(mvars, λ)
                         vi = posof(JuMP.index(λ))
                         for (β2, sβ) in orb, (γ, hc) in h.terms
                             gm = monomul(γ, β2, w)
@@ -188,9 +192,19 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         kept = findall(keep)
         terms = MOI.VectorAffineTerm{Float64}[]
         consts = zeros(length(kept))
+        rowscale = get(ir.options, :row_scaling, true)
         for (ri, r) in enumerate(kept)
+            # power-of-two row equilibration (an exactly equivalent equation)
+            rs = 1.0
+            if rowscale
+                mx = 0.0
+                for k in nzrange(Mt, r)
+                    mx = max(mx, abs(nonzeros(Mt)[k]))
+                end
+                mx > 0 && (rs = exp2(-round(log2(mx))))
+            end
             for k in nzrange(Mt, r)
-                col = rowvals(Mt)[k]; v = nonzeros(Mt)[k]
+                col = rowvals(Mt)[k]; v = rs * nonzeros(Mt)[k]
                 iszero(v) && continue
                 if col == nv + 1
                     consts[ri] = v

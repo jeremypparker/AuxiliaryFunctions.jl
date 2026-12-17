@@ -8,4 +8,9 @@ include(joinpath(@__DIR__, "..", "..", "examples", "auxfn", "kolmogorov.jl"))
     r = run_aux(e2e((kx = 4, ky = 4)))
     @test r.status == "OPTIMAL"
     @test r.bound ≈ 0.06705617 atol = 1e-6
+    # non-abelian group (quarter shifts + conjugation): isotypic blocks, rows on orbit representatives
+    r = run_aux(e2e((kx = 6, ky = 6)))
+    @test r.status == "OPTIMAL"
+    @test r.bound ≈ 0.05586230 atol = 1e-6
+    @test occursin("non-abelian isotypic", r.notes)
 end

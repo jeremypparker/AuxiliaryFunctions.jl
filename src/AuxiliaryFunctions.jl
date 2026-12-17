@@ -33,6 +33,7 @@ include("ir/ir.jl")
 include("ir/build.jl")
 include("ir/linalg.jl")
 include("ir/orbit_build.jl")
+include("ir/kernel_rows.jl")
 
 include("passes/passes.jl")
 include("passes/gram_basis.jl")
@@ -41,10 +42,12 @@ include("passes/symmetry.jl")
 include("passes/wedderburn.jl")
 include("passes/orbit_support.jl")
 include("passes/scaling.jl")
+include("passes/gram_scaling.jl")
 include("passes/symmetry_blocks.jl")
 
 include("lower.jl")
 include("compile.jl")
+include("rescale.jl")
 include("macros.jl")
 
 # modelling API

@@ -17,7 +17,28 @@ end
 function _aux_optimize_hook(m::JuMP.Model; kwargs...)
     p = aux(m)
     p.compiled === nothing && compile!(m)
-    return JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
+    JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
+    # rescale-and-retry from the stalled iterate (src/rescale.jl)
+    for _ in 1:get(p.options, :rescale_retries, 2)
+        st = JuMP.termination_status(m)
+        (st in _RETRY_STATUSES && JuMP.has_values(m)) || break
+        cp = p.compiled
+        u = try
+            retry_scales(cp)
+        catch
+            break
+        end
+        all(iszero, u) && break
+        unlower!(m, cp)
+        rescale!(cp.ir, u)
+        t0 = time_ns()
+        z, Hf, lowered, tl = lower!(m, cp.ir)
+        p.compiled = CompiledProblem(cp.ir, z, Hf, lowered, cp.build_seconds, cp.lower_seconds + tl, cp.coefftype)
+        log!(cp.ir, "RescaleRetry", (time_ns() - t0) / 1e9, "after $(st): extra log2 scales in [$(minimum(u)), $(maximum(u))]";
+            scales = u, status = string(st))
+        JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
+    end
+    return nothing
 end
 
 """

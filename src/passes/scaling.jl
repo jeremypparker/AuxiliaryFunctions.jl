@@ -26,6 +26,7 @@ Base.@kwdef struct Scaling <: AbstractPass
     maxlog2::Int = 8
     spread::Int = 0              # no state scale more than 2^spread below the largest (0: uniform)
     maxwork::Float64 = 3e8       # flop budget for the simulation
+    minlog2_gram::Int = -24      # lower clamp for `:gram` scales (see gram_scaling.jl)
 end
 
 "Float64 right-hand side closure for a dynamics object."
@@ -166,7 +167,7 @@ function run_pass!(p::Scaling, ir::ProblemIR{T,B}) where {T,B}
         if p.scales === nothing
             ("off", (;))
         else
-            u = p.scales === :auto ? _auto_scales(ir, p) : collect(Int, p.scales)
+            u = p.scales === :auto ? _auto_scales(ir, p) : p.scales === :gram ? _gram_scales(ir, p) : collect(Int, p.scales)
             length(u) == ir.nvars || throw(ArgumentError("Scaling: need $(ir.nvars) log2 scales"))
             if all(iszero, u)
                 ir.options[:scales] = u
