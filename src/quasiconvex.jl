@@ -6,8 +6,9 @@
 # max t (every Gram block ⪰ t·I, `gram_margin!`) at each β: t(β) is a
 # nondecreasing function whose zero is the threshold β*. Regula falsi
 # (Illinois) on t(β) brackets β* in a few solves; only the parameter changes
-# between solves (coupling coefficients), the model is never rebuilt. A probe
-# counts as feasible only if t > 0 *and* the a-posteriori check passes.
+# between solves (row coefficients), the model is never rebuilt. A probe counts
+# as feasible only if t > 0 *and* the a-posteriori check passes (the solver status
+# is not trusted either way: MOSEK reports OPTIMAL for invalid period certificates).
 
 """
     minimize_parameter!(m, β, t; lo, hi, rtol = 1e-4, maxsolves = 40, check = true, verbose = false)
@@ -30,12 +31,23 @@ function minimize_parameter!(m, β::JuMP.VariableRef, t::JuMP.VariableRef; lo::R
         tv = JuMP.has_values(m) ? JuMP.value(t) : NaN
         okst = st in (MOI.OPTIMAL, MOI.ALMOST_OPTIMAL)
         chk = (check && JuMP.has_values(m)) ? check_certificate(m) : nothing
-        feas = okst && tv > 0 && (chk === nothing || chk.trusted)
+        # with the a-posteriori check, the check decides (a stalled solve whose iterate passes it is a
+        # valid certificate); without it, require an OPTIMAL/ALMOST_OPTIMAL status
+        feas = tv > 0 && (chk === nothing ? okst : chk.trusted)
         r = (β = Float64(b), t = Float64(tv), status = string(st), feasible = feas,
             trusted = chk === nothing ? missing : chk.trusted, chk = chk)
         push!(trail, r)
         verbose && @info "probe" r.β r.t r.status r.feasible r.trusted
         return r
+    end
+    if !isfinite(cap)             # read a cap `t ≤ c` from the model, if any
+        for c in JuMP.all_constraints(m, JuMP.VariableRef, MOI.LessThan{Float64})
+            JuMP.constraint_object(c).func == t && (cap = JuMP.constraint_object(c).set.upper)
+        end
+        for c in JuMP.all_constraints(m, JuMP.AffExpr, MOI.LessThan{Float64})
+            f = JuMP.constraint_object(c).func
+            (length(f.terms) == 1 && haskey(f.terms, t)) && (cap = JuMP.constraint_object(c).set.upper / f.terms[t])
+        end
     end
     lo = Float64(lo); hi = Float64(hi)
     rh = probe(hi)
@@ -56,7 +68,7 @@ function minimize_parameter!(m, β::JuMP.VariableRef, t::JuMP.VariableRef; lo::R
         tl, th = rl.t, rh.t
         geo = sqrt(lo * hi)
         b = geo
-        if isfinite(tl) && isfinite(th) && tl < 0 < th && th < cap * (1 - 1e-9)
+        if isfinite(tl) && isfinite(th) && tl < 0 < th && th < cap * (1 - 1e-6)
             wl = side == -1 ? 0.5 : 1.0     # Illinois: halve the weight of a retained endpoint
             wh = side == 1 ? 0.5 : 1.0
             b = (lo * wh * th - hi * wl * tl) / (wh * th - wl * tl)

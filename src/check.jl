@@ -12,8 +12,9 @@
 #     :ge condition, in BigFloat (scaled coordinates, an exactly equivalent
 #     problem);
 #   * the minimum eigenvalue λ_b of every Gram block (X = Y + t·I with a margin);
-#   * the minimum-norm Gram correction ΔX with L·ΔX = e (all blocks jointly) and
-#     the part of e no Gram entry can absorb.
+#   * the minimum-norm correction (ΔX, ΔV) with L·ΔX + C_V·ΔV = e (all Gram
+#     blocks jointly; the function-valued decisions V are free) and the part of
+#     e that cannot be absorbed.
 #
 # trusted ⇔ e is absorbable (unabsorbed part ≤ 1e-6‖e‖∞ + 1e-13·max|coefficient|) and
 # ‖ΔX_b‖_F < λ_b for every block: then X_b + ΔX_b ⪰ 0 is an exact Gram
@@ -145,6 +146,18 @@ function check_certificate(m; prec::Int = 256)
                 push!(blkcols, col0+1:col)
                 col0 = col
             end
+            # function-valued decisions (V) are free: they may absorb residual too (columns of D_s·C)
+            ncolV = 0
+            for j in 1:size(C, 2)
+                ir.dec.kind[j] == :aux || continue
+                isempty(nzrange(C, j)) && continue
+                ncolV += 1
+                for k in nzrange(C, j)
+                    mm = c.monos[rv[k]]
+                    s = sc ? 2.0^sum(e * u[i] for (i, e) in exponents(mm); init = 0) : 1.0
+                    push!(Lr, rid(mm)); push!(Lc, col0 + ncolV); push!(Lv, s * Float64(nzv[k]))
+                end
+            end
             for mm in keys(res)
                 rid(mm)
             end
@@ -154,10 +167,11 @@ function check_certificate(m; prec::Int = 256)
                 e[rowid[mm]] = Float64(v)
             end
             resid_inf = max(resid_inf, maximum(abs, e; init = 0.0))
-            L = sparse(Lr, Lc, Lv, nr, col0)
-            LL = Matrix(L * L')
-            y = pinv(LL; rtol = 1e-13) * e
-            dX = L' * y
+            L = sparse(Lr, Lc, Lv, nr, col0 + ncolV)
+            # minimum-norm correction (SVD pseudo-inverse, one step of iterative refinement)
+            Lp = pinv(Matrix(L))
+            dX = Lp * e
+            dX .+= Lp * (e - L * dX)
             unabsorbed = max(unabsorbed, maximum(abs, L * dX - e; init = 0.0))
             for (bi, rng) in enumerate(blkcols)
                 k = length(c.blocks[bi].F === nothing ? c.blocks[bi].basis : axes(c.blocks[bi].F, 1))
@@ -174,7 +188,7 @@ function check_certificate(m; prec::Int = 256)
         absorb_ratio = maximum(b -> b[2] / max(b[1], 0.0), blocks; init = 0.0)
         ok_abs = unabsorbed <= 1e-6 * resid_inf + 1e-13 * max(scale, 1.0)
         trusted = ok_abs && all(b -> b[1] > b[2], blocks) && !isempty(blocks)
-        ok_abs || push!(notes, "residual not absorbable by the Gram blocks")
+        ok_abs || push!(notes, "residual not absorbable by the Gram blocks (unabsorbed $(round(unabsorbed; sigdigits = 3)))")
         return (trusted = trusted, resid_inf = resid_inf, resid_rel = resid_inf / max(scale, 1e-300),
             unabsorbed = unabsorbed, min_eig_gram = min_eig_gram, min_eig_param = min_eig_param,
             absorb_ratio = absorb_ratio, blocks = blocks, notes = join(notes, "; "))

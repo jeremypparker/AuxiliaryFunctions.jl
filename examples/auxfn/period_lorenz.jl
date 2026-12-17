@@ -12,8 +12,12 @@
 include(joinpath(@__DIR__, "..", "problems", "period_lorenz.jl"))
 
 "Build the period model at parameter value B0; returns (m, B, t)."
-function period_model(P, params; B0 = 2000.0, fz = get(params, :forced_zeros, true), passes = nothing,
-        cap = get(params, :cap, 1.0))
+# default passes without state Scaling: the problem data are already scaled (x/25, t/3), and the
+# automatic power-of-two scaling (x → x/2 plus column balancing) made MOSEK stall at d = 3
+const PERIOD_PASSES = () -> AbstractPass[CheckSymmetry(), Cancellation(), GramBasis(), SignBlocks(), ForcedZeros(), ParamFaces()]
+
+function period_model(P, params; B0 = 2000.0, fz = get(params, :forced_zeros, true),
+        passes = get(params, :scaling, false) ? nothing : PERIOD_PASSES(), cap = get(params, :cap, 1.0))
     m = aux_model(params)
     x = state!(m, aux_dynamics(P))
     declare_symmetries!(m, P)
@@ -22,7 +26,13 @@ function period_model(P, params; B0 = 2000.0, fz = get(params, :forced_zeros, tr
     da, db, dc = P.ansatz.degrees
     # constant w have Lie(w) ≡ 0: their Q rows would only absorb the trace normalisation (Q = e₁e₁ᵀ is a
     # trivial solution for every B), so they are dropped
-    gs = [[Lie(to_known(w)) for w in blk if !all(isempty(first(t)) for t in w)] for blk in P.ansatz.w]
+    # Basis scaling (exact congruence Q → DQD, D a power of two per w): each w is divided by
+    # 2^round(log2 max|coef Lie(Lie(w))|) so both B·gᵀQg and (Lg)ᵀQ(Lg) have O(B)·O(1) coefficients
+    # (unscaled, the coefficients reach 2e9 at d = 3 and MOSEK stalls near the threshold).
+    wscale(w) = get(params, :wscale, true) ?
+        2.0^(-round(Int, log2(maximum(abs(Float64(c)) for (_, c) in lie(lie(w, P.dynamics), P.dynamics))))) : 1.0
+    gs = [[Lie(to_known([m => rationalize(BigInt, wscale(w)) * c for (m, c) in w])) for w in blk
+           if !all(isempty(first(t)) for t in w)] for blk in P.ansatz.w]
     Qs = [@variable(m, [1:length(g), 1:length(g)], PSD, base_name = "Q$k") for (k, g) in enumerate(gs)]
     @variable(m, B in Parameter(B0))
     V = auxfunction!(m, :V, Poly(x; deg = 1:dc))
@@ -35,7 +45,7 @@ function period_model(P, params; B0 = 2000.0, fz = get(params, :forced_zeros, tr
 end
 
 function run_aux(params::NamedTuple)
-    P = period_lorenz(; problem_kwargs(Base.structdiff(params, NamedTuple{(:lo, :hi, :rtol, :forced_zeros, :cap)}))...)
+    P = period_lorenz(; problem_kwargs(Base.structdiff(params, NamedTuple{(:lo, :hi, :rtol, :forced_zeros, :cap, :scaling, :maxsolves, :wscale)}))...)
     t0 = time()
     m, B, t, _ = period_model(P, params)
     compile!(m)
@@ -49,7 +59,7 @@ function run_aux(params::NamedTuple)
     chk = c === nothing ? "" : "check: trusted=$(c.trusted) resid=$(round(c.resid_inf; sigdigits = 3)) " *
         "λmin(Gram)=$(round(c.min_eig_gram; sigdigits = 3)) λmin(Q)=$(round(c.min_eig_param; sigdigits = 3)) " *
         "absorb=$(round(c.absorb_ratio; sigdigits = 3))"
-    trail = join(["$(round(p.β; sigdigits = 7)):$(p.feasible ? "+" : "-")$(round(p.t; sigdigits = 3))" for p in r.trail], " ")
+    trail = join(["$(round(p.β; sigdigits = 7)):$(p.feasible ? "ok" : "no")($(round(p.t; sigdigits = 3))):$(p.status[1:min(4,end)])" for p in r.trail], " ")
     row = aux_row(P, params, m, bound, build, solve;
         notes = "least certified C=$(round(r.value; sigdigits = 8)) (not certified at $(round(r.lo; sigdigits = 8))); " *
                 "$(r.nsolves) solves; " * chk * "; trail=" * trail)
