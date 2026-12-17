@@ -1,0 +1,12 @@
+# P8 lyapunov_hamiltonian (generic 3-dof Hamiltonian on {H = 3}): fibre model with
+# homogenisation and normal forms modulo H − E. Naive k = 1 (2,0): 3.0874 (16 s).
+include(joinpath(@__DIR__, "common.jl"))
+include(joinpath(@__DIR__, "..", "..", "examples", "auxfn", "lyapunov_hamiltonian.jl"))
+
+@testset "e2e lyapunov_hamiltonian" begin
+    r = run_aux(e2e((k = 1, degx = 2, degz = 0)))
+    @test r.status == "OPTIMAL"
+    @test r.bound >= 0.16407                       # simulated λ₁ (minimum over ICs): no valid bound below
+    @test r.bound ≈ 3.0874 atol = 1e-3             # same cone as the naive baseline at degz = 0
+    @test occursin("IdealReduce: leading monomials", r.notes) && occursin("Homogenise: lyapunov: z-degree 2", r.notes)
+end

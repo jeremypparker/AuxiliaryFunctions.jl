@@ -25,6 +25,9 @@ const LADDERS = [
         ((4, 2), (4, 4), (6, 2), (8, 2), (10, 2), (12, 2), (8, 4))]),
     ("lyapunov_sum", "le_duffing_k1_mech_ball", [(system = :duffing, k = 1, degx = a, degz = b, tangent = :mechanical, ball = 16) for (a, b) in
         ((2, 0), (2, 2), (4, 0), (4, 2), (6, 2), (8, 2), (10, 2))]),
+    # P8 aux-only: V constant in x (R has x-degree 2, so the Gram/row sizes stay small)
+    ("lyapunov_hamiltonian", "le_ham_k1_aux", [(k = 1, degx = a, degz = b) for (a, b) in ((0, 2), (0, 4), (1, 2), (0, 6))]),
+    ("lyapunov_hamiltonian", "le_ham_k2_aux", [(k = 2, degx = 0, degz = b) for b in (2,)]),
     # P8: generic 3-dof Hamiltonian at E = 3; repo's (degx, degz) grid, k = 1, 2, 3 (sums of top k LEs)
     [("lyapunov_hamiltonian", "le_ham_k$k", [(k = k, degx = a, degz = b) for (a, b) in
         ((2, 0), (2, 2), (4, 0), (4, 2), (4, 4), (6, 2))]) for k in (1, 2, 3)]...,
