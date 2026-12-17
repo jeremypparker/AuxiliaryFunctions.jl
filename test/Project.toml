@@ -1,0 +1,9 @@
+[deps]
+AuxiliaryFunctions = "5b1d6f0e-2c4a-4f3e-9a51-7d3c8e2b4a10"
+Clarabel = "61c947e1-3e6d-4ee4-985a-eec8c727bd6e"
+JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
+MosekTools = "1ec41992-ff65-5c91-ac43-2df89e9693a4"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[sources]
+AuxiliaryFunctions = {path = ".."}

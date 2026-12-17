@@ -1,0 +1,148 @@
+# The intermediate representation (toolchain_design §4, report 19 §0).
+#
+# Original decisions d ∈ R^N: coordinate 1 is the constant "one", the others
+# are JuMP scalars and the coefficients of every (symmetrised) ansatz element.
+#
+# Each condition c is the exact sparse affine map
+#     p_c(x) = Σ_α  x^α · (C_c[α, :] · d)           (rows = monomials α)
+# with a cone: "p_c ≥ 0 on S_c" (sense :ge) or "p_c ≡ 0" (sense :eq).
+#
+# Passes never rewrite C. They reparametrise the decisions,
+#     d = H · [1; z],          H ∈ T^{N × (1+nz)},  H[1, :] = e_1ᵀ,
+# and keep the reduced maps A_c = C_c · H in sync (`reparametrize!`). Column 1
+# of A_c is the constant part; columns 2.. multiply the reduced decisions z.
+# Every pass logs a PassRecord; the lifting map is H itself.
+
+struct DecisionInfo
+    kind::Vector{Symbol}                          # :one, :scalar, :aux
+    jumpvar::Vector{Union{Nothing,JuMP.VariableRef}}
+    fun::Vector{Int}                              # aux function id, 0 otherwise
+    elem::Vector{Int}                             # element index within that function
+end
+DecisionInfo() = DecisionInfo([:one], Union{Nothing,JuMP.VariableRef}[nothing], [0], [0])
+Base.length(d::DecisionInfo) = length(d.kind)
+function push_decision!(d::DecisionInfo, kind, v, f, e)
+    push!(d.kind, kind); push!(d.jumpvar, v); push!(d.fun, f); push!(d.elem, e)
+    return length(d.kind)
+end
+
+"A Gram block: the multiplier of localiser `localiser` (0 = the SOS part σ₀) in a monomial basis."
+mutable struct GramBlock{B}
+    localiser::Int
+    basis::Vector{PackedMono{B}}
+end
+
+mutable struct ConditionIR{T,B}
+    name::String
+    sense::Symbol                                 # :ge or :eq
+    monos::Vector{PackedMono{B}}                  # row monomials (rows of C and A)
+    C::SparseMatrixCSC{T,Int}                     # original decisions
+    A::SparseMatrixCSC{T,Int}                     # reduced decisions (C * H)
+    localisers::Vector{SPoly{T,B}}                # g_j ≥ 0  (Putinar multipliers)
+    equalities::Vector{SPoly{T,B}}                # h_k = 0  (free multipliers)
+    degree::Int                                   # certificate degree D (0 = automatic)
+    blocks::Vector{GramBlock{B}}                  # set by basis passes
+    eqmults::Vector{Vector{PackedMono{B}}}        # monomial basis of each free multiplier
+    info::Dict{Symbol,Any}
+end
+
+"Per aux function: its element table (after symmetrisation) and decision coordinates."
+struct FunctionIR{T,B}
+    name::Symbol
+    table::ElementTable{T,B}
+    coords::UnitRange{Int}
+end
+
+struct PassRecord
+    pass::String
+    seconds::Float64
+    summary::String
+    data::Dict{Symbol,Any}
+end
+
+mutable struct ProblemIR{T,B}
+    nvars::Int
+    nstates::Int
+    tvar::Int
+    varnames::Vector{String}
+    dec::DecisionInfo
+    H::SparseMatrixCSC{T,Int}
+    conditions::Vector{ConditionIR{T,B}}
+    functions::Vector{FunctionIR{T,B}}
+    symmetries::Vector{SignedPerm}
+    log::Vector{PassRecord}
+    options::Dict{Symbol,Any}
+end
+
+coefftype(::ProblemIR{T}) where {T} = T
+monotype(::ProblemIR{T,B}) where {T,B} = PackedMono{B}
+nreduced(ir::ProblemIR) = size(ir.H, 2) - 1
+
+"""
+    reparametrize!(ir, K)
+
+Compose the decision map with K ∈ T^{(1+nz) × (1+nz′)}, where K[1,:] = e_1ᵀ
+(the constant stays the constant): H ← H·K and A_c ← A_c·K for every condition.
+"""
+function reparametrize!(ir::ProblemIR{T}, K::SparseMatrixCSC{T,Int}) where {T}
+    size(K, 1) == size(ir.H, 2) || throw(DimensionMismatch("reparametrize!: K has $(size(K,1)) rows, expected $(size(ir.H,2))"))
+    ir.H = dropzeros!(ir.H * K)
+    for c in ir.conditions
+        c.A = dropzeros!(c.A * K)
+    end
+    return ir
+end
+
+"Rows of A that are not identically zero (the generic support), as row indices."
+function support_rows(c::ConditionIR)
+    At = c.A
+    nz = falses(size(At, 1))
+    rv = rowvals(At)
+    for j in 1:size(At, 2), k in nzrange(At, j)
+        nz[rv[k]] = true
+    end
+    return findall(nz)
+end
+
+support(c::ConditionIR) = c.monos[support_rows(c)]
+
+"Variables used by the condition (support and localisers)."
+function condition_vars(c::ConditionIR)
+    s = Set{Int}()
+    for m in support(c)
+        union!(s, indices(m))
+    end
+    for g in c.localisers, (m, _) in g
+        union!(s, indices(m))
+    end
+    for h in c.equalities, (m, _) in h
+        union!(s, indices(m))
+    end
+    return sort!(collect(s))
+end
+
+function log!(ir::ProblemIR, pass, seconds, summary; data...)
+    push!(ir.log, PassRecord(String(pass), seconds, summary, Dict{Symbol,Any}(data)))
+    return nothing
+end
+
+function Base.show(io::IO, ir::ProblemIR{T,B}) where {T,B}
+    println(io, "ProblemIR{$T, PackedMono{$B}}: $(ir.nvars) variables, $(length(ir.dec)) decisions → $(nreduced(ir)) reduced")
+    for c in ir.conditions
+        bs = [length(b.basis) for b in c.blocks]
+        println(io, "  ", c.name, " (", c.sense, "): ", length(support_rows(c)), " support rows, ",
+            length(c.localisers), " localisers, Gram blocks ", isempty(bs) ? "-" : summarize_blocks(bs))
+    end
+    for r in ir.log
+        println(io, "  pass ", r.pass, " (", round(r.seconds; digits = 3), " s): ", r.summary)
+    end
+end
+
+function summarize_blocks(bs)
+    isempty(bs) && return "none"
+    c = Dict{Int,Int}()
+    for b in bs
+        c[b] = get(c, b, 0) + 1
+    end
+    return join(["$(v)×$(k)" for (k, v) in sort!(collect(c); rev = true)], ", ")
+end

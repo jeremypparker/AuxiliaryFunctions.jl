@@ -1,0 +1,48 @@
+# Compiler pass interface.
+#
+# A pass is any subtype of `AbstractPass` with a method
+#
+#     run_pass!(pass, ir::ProblemIR) -> nothing
+#
+# It may
+#   * reparametrise the decisions with `reparametrize!(ir, K)` (exact K, K[1,:] = e₁ᵀ),
+#   * set or split the Gram blocks `c.blocks` / free multiplier bases `c.eqmults`,
+#   * change localisers / equalities of a condition,
+#   * record anything in `c.info` / `ir.options`,
+# and must call `log!(ir, name, seconds, summary; data...)` once.
+#
+# Passes must be *exact* (leave the optimum over the chosen cone unchanged) or
+# be flagged lossy in their log record. See src/passes/README.md.
+
+abstract type AbstractPass end
+passname(p::AbstractPass) = string(nameof(typeof(p)))
+
+"""
+    default_passes()
+
+The pass pipeline used by `compile!` unless `set_passes!` was called:
+
+1. `CheckSymmetry`   — exact check that the declared symmetries hold on the IR;
+2. `Cancellation`    — rows no Gram product can reach are linear constraints on the
+                       decisions; solve them exactly (kernel reparametrisation);
+3. `GramBasis`       — Newton-polytope half-degree bases (free conditions) or full
+                       Putinar bases (conditions on sets);
+4. `SignBlocks`      — exact GF(2) sign-symmetry block-diagonalisation.
+"""
+default_passes() = AbstractPass[CheckSymmetry(), Cancellation(), GramBasis(), SignBlocks()]
+
+function run_passes!(ir::ProblemIR, passes)
+    for p in passes
+        run_pass!(p, ir)
+    end
+    return ir
+end
+
+macro _timed_pass(ir, name, body)
+    quote
+        local t0 = time_ns()
+        local summary, data = $(esc(body))
+        log!($(esc(ir)), $(esc(name)), (time_ns() - t0) / 1e9, summary; data...)
+        nothing
+    end
+end
