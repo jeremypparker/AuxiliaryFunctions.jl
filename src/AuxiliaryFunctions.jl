@@ -22,6 +22,7 @@ include("core/known.jl")
 include("core/dynamics.jl")
 include("core/operators.jl")
 include("core/symmetry.jl")
+include("core/group.jl")          # uses GF2Span (passes/symmetry.jl) at run time only
 
 include("model/ansatz.jl")
 include("model/expressions.jl")
@@ -31,13 +32,14 @@ include("model/problem.jl")
 include("ir/ir.jl")
 include("ir/build.jl")
 include("ir/linalg.jl")
+include("ir/orbit_build.jl")
 
 include("passes/passes.jl")
 include("passes/gram_basis.jl")
 include("passes/cancellation.jl")
 include("passes/symmetry.jl")
-include("core/group.jl")
 include("passes/wedderburn.jl")
+include("passes/orbit_support.jl")
 include("passes/scaling.jl")
 include("passes/symmetry_blocks.jl")
 

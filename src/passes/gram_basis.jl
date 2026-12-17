@@ -173,7 +173,7 @@ function gram_bases(c::ConditionIR{T,B}) where {T,B}
     M = PackedMono{B}
     S = support(c)
     if isfree(c)
-        basis, Sreach = newton_basis(M, S)
+        basis, Sreach = is_orbit_rows(c) ? orbit_newton_basis(orbit_group(c), S) : newton_basis(M, S)
         blocks = isempty(basis) ? GramBlock{B}[] : [GramBlock{B}(0, basis)]
         bset = Set(basis)
         return blocks, Vector{M}[], α -> _reachable(α, bset)

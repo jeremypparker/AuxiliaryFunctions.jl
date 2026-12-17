@@ -87,17 +87,10 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         end
         # symmetry-adapted mode: rows only on orbit representatives (min monomial of a consistent orbit)
         ogens = get(c.info, :orbit_gens, nothing)
-        ocache = OrbitCache{B}()
-        orep = Dict{Int,Union{Nothing,PackedMono{B}}}()
-        function isrep(m)
-            ogens === nothing && return true
-            id, _ = orbit_of!(ocache, ogens, m)
-            r = get!(orep, id) do
-                orb, ok = ocache.orbits[id]
-                ok ? minimum(keys(orb)) : nothing
-            end
-            return r == m
-        end
+        ogroup = ogens === nothing ? nothing : get(c.info, :orbit_group, nothing)
+        ogens !== nothing && ogroup === nothing && (ogroup = SymGroup(ogens; nvars = ir.nvars))
+        ccache = ogroup === nothing ? nothing : CanonCache{B}(ogroup)
+        isrep(m) = ogens === nothing ? true : AuxiliaryFunctions.isrep(ccache, m)
         # entries: (row, column key, value); column key: Int ≥ 1 → MOI var position in `vars`, 0 → constant
         vars = MOI.VariableIndex[]
         varpos = Dict{MOI.VariableIndex,Int}()
@@ -125,21 +118,22 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                     Q = _psd_block(model, d)
                     push!(grams, Q); push!(bsizes, d)
                     for a in 1:d, b in a:d
-                        mult = a == b ? 1.0 : 2.0
+                        mult = a == b ? 1 : 2
                         mab = monomul(blk.basis[a], blk.basis[b], w)
                         vi = 0
-                        if g === nothing
-                            isrep(mab) || continue
-                            vi = posof(JuMP.index(_gram_entry(Q, a, b)))
-                            push!(Ir, rowof(mab)); push!(Jc, vi); push!(Vv, -mult); push!(Vp, -ModP(Int(mult)))
-                        else
-                            for (γ, gc) in g.terms
-                                gm = monomul(γ, mab, w)
-                                isrep(gm) || continue
-                                vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
-                                push!(Ir, rowof(gm)); push!(Jc, vi); push!(Vv, -mult * _f64(gc))
-                                push!(Vp, -ModP(Int(mult)) * ModP(gc))
+                        for (γ, gc) in (g === nothing ? ((one(PackedMono{B}), one(T)),) : g.terms)
+                            gm = g === nothing ? mab : monomul(γ, mab, w)
+                            if ogens === nothing
+                                r = gm; f64 = Float64(mult); fp = ModP(mult)
+                            else
+                                # Q need not be invariant: match the orbit average R(σ) at the
+                                # representative (coefficient s/|orbit| of every orbit member)
+                                r, sg, o = canon!(ccache, gm)
+                                sg == 0 && continue
+                                f64 = mult * sg / o; fp = ModP(mult * sg) * inv(ModP(o))
                             end
+                            vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
+                            push!(Ir, rowof(r)); push!(Jc, vi); push!(Vv, -f64 * _f64(gc)); push!(Vp, -fp * ModP(gc))
                         end
                     end
                 else
@@ -224,7 +218,6 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
         grams, bsizes, paircache, w) where {B}
     basis = blk.basis
     U = blk.U
-    k = size(U, 2)
     # ordered pairs (a, b) whose product (times a localiser term) is a representative
     pairs = get!(paircache, (basis, g)) do
         bset = Dict(m => i for (i, m) in enumerate(basis))
@@ -242,6 +235,7 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
         end
         out
     end
+    k = size(U, 2) ÷ blk.ncomp          # H is k×k, shared by the ncomp components U_i = U[:, (i-1)k+1 : ik]
     Ut = sparse(transpose(U))          # columns of Ut = rows of U
     rowsU = [(rowvals(Ut)[nzrange(Ut, a)], nonzeros(Ut)[nzrange(Ut, a)]) for a in 1:size(U, 1)]
     f = blk.hermitian ? 2.0 : 1.0
@@ -270,7 +264,10 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
         ia, va = rowsU[a]; ib, vb = rowsU[b]
         (isempty(ia) || isempty(ib)) && continue
         r = rowof(prod)
-        for (p, up) in zip(ia, va), (q, uq) in zip(ib, vb)
+        for (pp, up) in zip(ia, va), (qq, uq) in zip(ib, vb)
+            cp, p = divrem(pp - 1, k); cq, q = divrem(qq - 1, k)
+            cp == cq || continue
+            p += 1; q += 1
             wv = up * conj(uq) * (f * gc)
             if abs(real(wv)) > 1e-15
                 key = (r, posof(xvar(p, q)))

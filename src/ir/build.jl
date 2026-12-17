@@ -265,12 +265,20 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     dyn = prob.dynamics === nothing ? nothing : to_kernel(prob.dynamics, T, PackedMono{B})
     dec = DecisionInfo()
     cache = OrbitCache{B}()
+    orbit_mode = uses_orbit_rows(prob)
+    G = orbit_mode ? SymGroup(prob.symmetries; nvars = length(prob.vars)) : nothing
+    seeds = SeedTable{T,B}[]
     tables = ElementTable{T,B}[]
     offsets = Int[]
     funs = FunctionIR{T,B}[]
     for f in prob.functions
         tab = ansatz_elements(f.ansatz, T, PackedMono{B}, prob.interval)
-        tab = symmetrize_table(tab, prob.symmetries, cache)
+        if orbit_mode
+            tab, st = symmetrize_table_orbit(tab, G)
+            push!(seeds, st)
+        else
+            tab = symmetrize_table(tab, prob.symmetries, cache)
+        end
         push!(tables, tab)
         push!(offsets, length(dec) - 1 + 1)   # element k ↦ decision offset + k
         first_ = length(dec) + 1
@@ -282,16 +290,33 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     offsets = [fn.coords.start - 1 for fn in funs]
     ctx = BuildCtx{T,B,typeof(dyn)}(prob, dyn, tables, offsets, dec, Dict{JuMP.VariableRef,Int}(),
         IdDict{KP,SPoly{T,B}}(), MonoWork())
-    built = [build_condition(ctx, c) for c in prob.conditions]
-    N = length(dec)
     conds = ConditionIR{T,B}[]
-    for (c, (monos, I, J, V)) in zip(prob.conditions, built)
-        C = sparse(I, J, V, length(monos), N)
-        dropzeros!(C)
-        g, h = set_generators(c.set, prob.tvar)
-        push!(conds, ConditionIR{T,B}(c.name, c.spec.sense, monos, C, copy(C),
-            [kp(ctx, x.p) for x in g], [kp(ctx, x.p) for x in h],
-            c.degree === nothing ? 0 : c.degree, GramBlock{B}[], Vector{PackedMono{B}}[], Dict{Symbol,Any}()))
+    if orbit_mode
+        dyn === nothing || equivariant(dyn, G, T, PackedMono{B}) ||
+            throw(ArgumentError("declared symmetry is not a symmetry of the dynamics (equivariance fails)"))
+        built = [build_condition_orbit(ctx, c, G, seeds) for c in prob.conditions]
+        N = length(dec)
+        for (c, (monos, cols)) in zip(prob.conditions, built)
+            C = _assemble_csc(cols, length(monos), N)
+            g, h = set_generators(c.set, prob.tvar)
+            loc = [kp(ctx, x.p) for x in g]; eqs = [kp(ctx, x.p) for x in h]
+            foreach(q -> _check_invariant(G, q, "the set of condition $(c.name)"), vcat(loc, eqs))
+            info = Dict{Symbol,Any}(:orbit_rows => true, :orbit_group => G, :orbit_gens => copy(prob.symmetries))
+            # A aliases C until the first reparametrisation (passes never mutate A or C in place)
+            push!(conds, ConditionIR{T,B}(c.name, c.spec.sense, monos, C, C, loc, eqs,
+                c.degree === nothing ? 0 : c.degree, GramBlock{B}[], Vector{PackedMono{B}}[], info))
+        end
+    else
+        built = [build_condition(ctx, c) for c in prob.conditions]
+        N = length(dec)
+        for (c, (monos, I, J, V)) in zip(prob.conditions, built)
+            C = sparse(I, J, V, length(monos), N)
+            dropzeros!(C)
+            g, h = set_generators(c.set, prob.tvar)
+            push!(conds, ConditionIR{T,B}(c.name, c.spec.sense, monos, C, copy(C),
+                [kp(ctx, x.p) for x in g], [kp(ctx, x.p) for x in h],
+                c.degree === nothing ? 0 : c.degree, GramBlock{B}[], Vector{PackedMono{B}}[], Dict{Symbol,Any}()))
+        end
     end
     H = sparse(1:N, 1:N, ones(T, N), N, N)
     return ProblemIR{T,B}(length(prob.vars), prob.nstates, prob.tvar, [v.name for v in prob.vars],

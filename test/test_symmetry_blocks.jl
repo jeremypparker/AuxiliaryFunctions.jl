@@ -37,7 +37,9 @@ passlog(ir) = join((r.summary for r in ir.log), " | ")
         p(x) = -sum(x[i]^4 for i in 1:n) + 3 * sum(x[i] * x[mod1(i + 1, n)] for i in 1:n) +
                sum(x[i]^2 * x[mod1(i + 2, n)] for i in 1:n)
         γs, ss, irs = solve_min(n, p)
-        γ0, s0, _ = solve_min(n, p; passes = NOSYM)
+        γ0, s0, _ = solve_min(n, p; gens = SignedPerm[], passes = NOSYM)
+        γa, _, _ = solve_min(n, p; passes = NOSYM)     # orbit rows with averaged monomial Gram blocks
+        @test γa ≈ γ0 rtol = 1e-6
         @test γs ≈ γ0 rtol = 1e-6
         @test ss.max_block < s0.max_block
         @test ss.n_rows < s0.n_rows
@@ -69,10 +71,10 @@ end
     γs, ss, irs = solve_min(n, q; gens = [g])
     γ0, _, _ = solve_min(n, q; gens = [g], passes = NOSYM)
     @test γs ≈ γ0 rtol = 1e-6
-    # dihedral (non-abelian): pass skips, result unchanged
+    # dihedral (non-abelian): isotypic blocks, result unchanged
     p5(x) = -sum(x[i]^4 for i in 1:5) + sum(x[i] * x[mod1(i + 1, 5)] for i in 1:5)
     γd, _, ird = solve_min(5, p5; gens = [shift(5), reflect(5)])
     γ0, _, _ = solve_min(5, p5; passes = NOSYM)
     @test γd ≈ γ0 rtol = 1e-6
-    @test occursin("not abelian", passlog(ird))
+    @test occursin("non-abelian isotypic", passlog(ird))
 end

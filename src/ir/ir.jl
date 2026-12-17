@@ -34,15 +34,22 @@ A Gram block: the multiplier of localiser `localiser` (0 = the SOS part σ₀).
 σ = mᵀ(U H U*)m with H ⪰ 0 of size k (real symmetric if `!hermitian`; for a
 non-real character the block also stands for its conjugate, σ += conj, i.e.
 2·Re). Set by `SymmetryBlocks`.
+
+`ncomp > 1` (non-abelian groups): U = [U₁ … U_d] holds the d components of
+each irreducible copy, and the block stands for Σᵢ Uᵢ H Uᵢ* with one shared H of
+size `size(U,2) ÷ ncomp`.
 """
 mutable struct GramBlock{B}
     localiser::Int
     basis::Vector{PackedMono{B}}
     U::Union{Nothing,SparseMatrixCSC{ComplexF64,Int}}
     hermitian::Bool
+    ncomp::Int
 end
-GramBlock{B}(localiser::Int, basis::Vector{PackedMono{B}}) where {B} = GramBlock{B}(localiser, basis, nothing, false)
-blocksize(b::GramBlock) = b.U === nothing ? length(b.basis) : size(b.U, 2)
+GramBlock{B}(localiser::Int, basis::Vector{PackedMono{B}}) where {B} = GramBlock{B}(localiser, basis, nothing, false, 1)
+GramBlock{B}(localiser::Int, basis::Vector{PackedMono{B}}, U, hermitian::Bool) where {B} =
+    GramBlock{B}(localiser, basis, U, hermitian, 1)
+blocksize(b::GramBlock) = b.U === nothing ? length(b.basis) : size(b.U, 2) ÷ b.ncomp
 
 mutable struct ConditionIR{T,B}
     name::String
@@ -130,6 +137,8 @@ function condition_vars(c::ConditionIR)
     for h in c.equalities, (m, _) in h
         union!(s, indices(m))
     end
+    # rows on orbit representatives: the support is the orbit closure
+    get(c.info, :orbit_rows, false) === true && return close_vars(c.info[:orbit_group], s)
     return sort!(collect(s))
 end
 
