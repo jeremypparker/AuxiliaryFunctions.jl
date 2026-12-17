@@ -119,6 +119,22 @@ the unsafe set `{Φ > γ}`. `direction = :upper`.
 z_idx)`. `ansatz` carries the repo's parity-restricted monomial lists
 `V`, and multiplier lists keyed by constraint.
 
+*Optional `:lyapunov` extensions (format 1, added for P8; older consumers can ignore them):*
+- `P.fibre` may carry, besides `(k, x_idx, z_idx)`: `subsets` (the lexicographic k-subsets
+  indexing z), `A` (the m×m matrix of Polys A^[k](x), additive compound of Df), `f` (the base
+  field ẋ = f(x), Polys in x only) and `Df` (n×n Polys). Then `dynamics` = (f, A z − Φ z)
+  and `observable` = zᵀAz can be rebuilt from them, i.e. a driver can treat the problem as
+  "base system + linear cocycle A(x)" instead of the expanded augmented polynomials.
+- `ansatz.multipliers[i]` may carry `sos::Bool` (the multiplier is itself constrained SOS
+  instead of free, as the repo's ball multiplier `rho2 ≥ 0`) and a `name`.
+- `P.hamiltonian = (H, V, E, dof, q_idx, p_idx, J, ball_c, ball_R2)` for Hamiltonian base
+  flows ẋ = J∇H on {H = E}; `conserved` then lists `H` with `by = :all`.
+- `P.reversing`: generators `(name, perm, sign)` of **reversing** symmetries R (f(Rx) = −R f(x)),
+  which map the problem to its time-reversed one (Φ ↦ −Φ); metadata only, they are not
+  symmetries of the SOS program. Checked in `bench/test_problems.jl`.
+- `P.spectrum`: structural facts about the LE spectrum (pairing, forced zero exponents)
+  and the reference spectrum `lyapunov_exponents = (λ, sums, E, T, dt, n_ic)` (`sums[k]` = mean/sd/min/max of the top-k sum over initial conditions).
+
 **`:period`** (2510.13650). Lower bound on the minimal period of UPOs.
 For fixed C the feasibility problem is
 
@@ -156,12 +172,15 @@ described in `notes` only.
 | `ks_galerkin.jl` | time average | `N`, `degree`, `ν=4/49` | V deg 2/4, global | upper (energy) | none pinned |
 | `barrier_time.jl` | barrier | `degree`, `T=2`, X0 disk | V(t,x) deg 2..20 on Ω×[0,T] | upper (max x) | simulation 1.698217 |
 | `lyapunov_sum.jl` | lyapunov | `system ∈ (:duffing, :lorenz)`, `k`, `degx`, `degz` | repo bases | upper | Duffing 0.887897; Lorenz 11.82772 (origin) |
+| `lyapunov_hamiltonian.jl` | lyapunov | `k ∈ 1:3`, `degx`, `degz`, `E=3` | repo Hamiltonian bases (even z) | upper | Benettin sums of top k LEs (chaotic sea) |
 | `period_lorenz.jl` | period | `degree` = d → (d, d, 2d) | repo bases | lower (period) | 1.5586522 (shortest UPO) |
 
 `bench/test_problems.jl` checks every file: exact coefficients, quadratic/term forms agree,
 declared conserved quantities are conserved exactly, declared symmetries are exact for
 dynamics, observable and sets, plus problem-specific checks (L96 formula, KS against
-collocation, compound matrices, scaled Lorenz, Van der Pol trajectories stay in Ω).
+collocation, compound matrices, scaled Lorenz, Van der Pol trajectories stay in Ω; for P8: H conserved
+exactly, f = J∇H, Df Hamiltonian, A^[k] = k-th exterior power of Df via minors on random points,
+time reversal reverses f and Φ, no signed permutation preserves H, redundancy of the ball, short Benettin run).
 Kolmogorov was also checked against the FFT right-hand side in galerkin.jl (rel. error 7e-16).
 
 ## 7. Run entry points (bench harness)

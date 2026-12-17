@@ -1,0 +1,7 @@
+problem,method,params,n,degree,bound,status,build_s,solve_s,total_s,peak_gb,n_psd_blocks,max_block,n_rows,notes,label,timestamp
+lyapunov_hamiltonian,naive,"k=1,degx=2,degz=0",12,2,3.0874329931359537,OPTIMAL,0.04399991035461426,16.419000148773193,16.463000059127808,1.8726768493652344,4,168,5236,repo formulation (generic H); V=28 ρ1=22 ρ2=616 ρ3=210; build=0.0s; primal=FEASIBLE_POINT,le_ham_k1,2026-12-17T21:56:20.308
+lyapunov_hamiltonian,naive,"k=1,degx=2,degz=2",-1,-1,NaN,MEMORY_LIMIT,NaN,NaN,123.51799988746643,7.179660797119141,-1,-1,-1,"killed after 123.5 s, peak 7.18 GB",le_ham_k1,2026-12-17T21:58:24.998
+lyapunov_hamiltonian,naive,"k=1,degx=4,degz=0",12,4,NaN,TIME_LIMIT,0.24099993705749512,624.7820000648499,625.0230000019073,6.671710968017578,4,504,24948,repo formulation (generic H); V=210 ρ1=616 ρ2=4620 ρ3=924; build=0.2s; primal=UNKNOWN_RESULT_STATUS; unreliable obj=2.891681692203128,le_ham_k1,2026-12-17T22:21:45.269
+lyapunov_hamiltonian,naive,"k=2,degx=2,degz=0",-1,-1,NaN,MEMORY_LIMIT,NaN,NaN,65.48000001907349,7.848819732666016,-1,-1,-1,"killed after 65.5 s, peak 7.85 GB",le_ham_k2,2026-12-17T22:22:54.633
+lyapunov_hamiltonian,naive,"k=3,degx=2,degz=0",-1,-1,NaN,MEMORY_LIMIT,NaN,NaN,53.0699999332428,8.518058776855469,-1,-1,-1,"killed after 53.1 s, peak 8.52 GB",le_ham_k3,2026-12-17T22:23:51.826
+lyapunov_hamiltonian,naive,"k=1,degx=4,degz=0",-1,-1,NaN,MEMORY_LIMIT,NaN,NaN,91.1800000667572,8.261783599853516,-1,-1,-1,"killed after 91.2 s, peak 8.26 GB",le_ham_k1,2026-12-17T22:28:09.969

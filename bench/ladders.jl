@@ -25,5 +25,8 @@ const LADDERS = [
         ((4, 2), (4, 4), (6, 2), (8, 2), (10, 2), (12, 2), (8, 4))]),
     ("lyapunov_sum", "le_duffing_k1_mech_ball", [(system = :duffing, k = 1, degx = a, degz = b, tangent = :mechanical, ball = 16) for (a, b) in
         ((2, 0), (2, 2), (4, 0), (4, 2), (6, 2), (8, 2), (10, 2))]),
+    # P8: generic 3-dof Hamiltonian at E = 3; repo's (degx, degz) grid, k = 1, 2, 3 (sums of top k LEs)
+    [("lyapunov_hamiltonian", "le_ham_k$k", [(k = k, degx = a, degz = b) for (a, b) in
+        ((2, 0), (2, 2), (4, 0), (4, 2), (4, 4), (6, 2))]) for k in (1, 2, 3)]...,
     ("period_lorenz", "period_lorenz", [(degree = d,) for d in (3, 4, 5, 6, 7, 8, 9, 10)]),
 ]
