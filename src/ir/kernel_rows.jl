@@ -37,7 +37,8 @@ function kernel_of_rows(mats::Vector{SparseMatrixCSC{T,Int}}, rowsets::Vector{Ve
     end
     involved = cnt .> 0
     inv_cols = findall(involved)
-    order = inv_cols[sortperm(cnt[inv_cols]; rev = true)]
+    # pivot (leading) positions on the sparsest columns first: least fill-in
+    order = inv_cols[sortperm(cnt[inv_cols]; rev = get(ENV, "AUX_KERNEL_ORDER", "asc") == "desc")]
     if involved[1]
         filter!(!=(1), order); push!(order, 1)
     end
@@ -62,6 +63,7 @@ function kernel_of_rows(mats::Vector{SparseMatrixCSC{T,Int}}, rowsets::Vector{Ve
     end
     slot = nothing; fill_ = nothing
     E = Echelon(length(order))
+    ws = ScatterWork(length(order))
     for q in sortperm(rlen)
         a, b = ptr[q], ptr[q+1] - 1
         a > b && continue
@@ -70,7 +72,7 @@ function kernel_of_rows(mats::Vector{SparseMatrixCSC{T,Int}}, rowsets::Vector{Ve
             p = sortperm(ps); ps = ps[p]; vs = vs[p]
         end
         keep = .!iszero.(vs)
-        echelon_insert!(E, SRow(ps[keep], vs[keep]))
+        echelon_insert_scatter!(E, ps[keep], vs[keep], ws)
     end
     pos = nothing; val = nothing
     if involved[1] && haskey(E.pivots, Int32(length(order)))
@@ -151,4 +153,91 @@ function _kernel_sparse(E::Echelon)
         push!(vecs, [(Int(p), v) for (p, v) in x if !iszero(v)])
     end
     return free, vecs
+end
+
+"Dense scatter workspace for row reduction (values, membership, min-heap of positions)."
+struct ScatterWork
+    val::Vector{ModP}
+    live::BitVector
+    heap::Vector{Int32}
+end
+ScatterWork(n::Int) = ScatterWork(zeros(ModP, n), falses(n), Int32[])
+
+@inline function _hpush!(h::Vector{Int32}, x::Int32)
+    push!(h, x)
+    i = length(h)
+    @inbounds while i > 1
+        p = i >> 1
+        h[p] <= h[i] && break
+        h[p], h[i] = h[i], h[p]; i = p
+    end
+end
+@inline function _hpop!(h::Vector{Int32})
+    @inbounds top = h[1]
+    x = pop!(h)
+    n = length(h)
+    if n > 0
+        @inbounds h[1] = x
+        i = 1
+        @inbounds while true
+            l = 2i; l > n && break
+            c = (l + 1 <= n && h[l+1] < h[l]) ? l + 1 : l
+            h[i] <= h[c] && break
+            h[i], h[c] = h[c], h[i]; i = c
+        end
+    end
+    return top
+end
+
+"""
+Insert a row into the echelon form by scatter/gather: the row lives in a dense
+work vector, its positions in a min-heap; each step eliminates the smallest
+position against its pivot. No intermediate row allocation. Returns true if the
+row was independent (it then becomes a pivot, normalised to a leading 1).
+"""
+function echelon_insert_scatter!(E::Echelon, ps::Vector{Int32}, vs::Vector{ModP}, w::ScatterWork)
+    h = w.heap; empty!(h)
+    @inbounds for k in eachindex(ps)
+        p = ps[k]
+        w.val[p] = vs[k]; w.live[p] = true
+        _hpush!(h, p)
+    end
+    newpos = Int32[]; newval = ModP[]
+    lead = Int32(0)
+    @inbounds while !isempty(h)
+        p = _hpop!(h)
+        w.live[p] || continue                 # duplicate heap entry
+        x = w.val[p]
+        if iszero(x)
+            w.live[p] = false
+            continue
+        end
+        if lead == 0
+            piv = get(E.pivots, p, nothing)
+            if piv === nothing
+                lead = p                      # independent: gather the rest below
+                push!(newpos, p); push!(newval, x)
+                w.live[p] = false; w.val[p] = zero(ModP)
+                continue
+            end
+            # w -= x · piv  (piv.val[1] == 1)
+            w.live[p] = false; w.val[p] = zero(ModP)
+            for k in 2:length(piv.pos)
+                q = piv.pos[k]
+                if w.live[q]
+                    w.val[q] -= x * piv.val[k]
+                else
+                    w.val[q] = -(x * piv.val[k]); w.live[q] = true
+                    _hpush!(h, q)
+                end
+            end
+        else
+            push!(newpos, p); push!(newval, x)
+            w.live[p] = false; w.val[p] = zero(ModP)
+        end
+    end
+    lead == 0 && return false
+    c = inv(newval[1])
+    E.pivots[lead] = SRow(newpos, [v * c for v in newval])
+    return true
 end
