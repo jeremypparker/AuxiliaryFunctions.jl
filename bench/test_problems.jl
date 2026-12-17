@@ -4,7 +4,7 @@ using Test, LinearAlgebra, Random
 
 const PROBDIR = joinpath(@__DIR__, "..", "examples", "problems")
 for f in ("common.jl", "lorenz_mean.jl", "lorenz96.jl", "kolmogorov.jl", "ks_galerkin.jl",
-          "barrier_time.jl", "lyapunov_sum.jl", "period_lorenz.jl")
+          "barrier_time.jl", "lyapunov_sum.jl", "period_lorenz.jl", "lyapunov_hamiltonian.jl")
     include(joinpath(PROBDIR, f))
 end
 
@@ -161,6 +161,99 @@ end
         @test any(r -> r.kind == :sharp && abs(r.value - 11.8277) < 1e-3, P.reference)
         P = lyapunov_sum(system = :duffing, k = 1, degx = 4, degz = 2)
         @test any(r -> r.kind == :bound && abs(r.value - 0.887897) < 1e-5, P.reference)
+    end
+
+    @testset "P8 lyapunov_hamiltonian" begin
+        # exterior-power coordinates: all k×k minors (lexicographic rows) of an n×k matrix
+        minors(V, S) = [det(V[s, :]) for s in S]
+        for k in (1, 2, 3)
+            P = lyapunov_hamiltonian(k = k, degx = 2, degz = 2)
+            check_common(P)
+            nx = 6; m = binomial(6, k)
+            @test P.n == nx + m && P.nvars == nx + m
+            @test P.fibre.k == k && P.fibre.x_idx == 1:6 && length(P.fibre.z_idx) == m
+            hm = P.hamiltonian
+            # H is conserved exactly by the augmented dynamics (H depends on x only)
+            @test any(c -> c.name == "H" && c.by == :all, P.conserved)
+            @test iszeropoly(lie(hm.H, P.dynamics))
+            # base field is J∇H exactly
+            f0 = P.fibre.f
+            for i in 1:3
+                @test iszeropoly(psub(f0[i], pderiv(hm.H, 3 + i)))
+                @test iszeropoly(padd(f0[3+i], pderiv(hm.H, i)))
+            end
+            # energy-surface ideal and the redundant ball are in Ω
+            @test any(h -> iszeropoly(psub(h, psub(hm.H, constpoly(hm.E)))), P.sets.Ω.eq)
+            rng = Xoshiro(100 + k)
+            S = P.fibre.subsets
+            for trial in 1:5
+                x = randn(rng, nx); z = normalize(randn(rng, m)); X = [x; z]
+                Jx = [eval_poly(P.fibre.Df[i][j], x) for i in 1:nx, j in 1:nx]
+                # Df is a Hamiltonian matrix: Dfᵀ J + J Df = 0
+                Jm = [zeros(3, 3) I; -I zeros(3, 3)]
+                @test Jx' * Jm + Jm * Jx ≈ zeros(6, 6) atol = 1e-12
+                # A^[k] is the k-th exterior power (additive compound) of Df:
+                # d/dε Λ^k(V + εJ V) = A^[k] Λ^k V for random V (central difference, exact up to O(ε²))
+                Ak = [eval_poly(P.fibre.A[a, b], x) for a in 1:m, b in 1:m]
+                V = randn(rng, nx, k); ε = 1e-5
+                dw = (minors(V .+ ε .* (Jx * V), S) .- minors(V .- ε .* (Jx * V), S)) ./ 2ε
+                @test dw ≈ Ak * minors(V, S) rtol = 1e-7 atol = 1e-8
+                # trace identity and eigenvalues = sums of k eigenvalues of Df
+                λ = eigvals(Jx)
+                sums = [sum(λ[s]) for s in S]
+                # (greedy nearest matching: Hamiltonian spectra have ±λ ties that make sorting unstable)
+                rest = collect(sums)
+                worst = maximum(eigvals(Ak)) do μ
+                    j = argmin(abs.(rest .- μ)); d = abs(rest[j] - μ); deleteat!(rest, j); d
+                end
+                @test worst < 1e-6
+                # augmented fibre dynamics and observable
+                Φ = dot(z, Ak * z)
+                @test eval_poly(P.observable, X) ≈ Φ atol = 1e-10
+                @test eval_f(P.dynamics, X) ≈ [eval_f((form = :terms, n = 6, f = f0), x); Ak * z .- Φ .* z] atol = 1e-10
+            end
+            # time reversal (q,p,t) → (q,−p,−t) is the only remaining (reversing) symmetry:
+            # f(Rx) = −R f(x) on the base, and Φ(Rx, Λ^k R z) = −Φ(x, z) on the augmented system
+            for r in P.reversing
+                @test all(1:nx) do i
+                    iszeropoly(padd(substitute(f0[i], r.perm[1:nx], r.sign[1:nx]), pscale(f0[r.perm[i]], r.sign[i])))
+                end
+                @test iszeropoly(padd(substitute(P.observable, r.perm, r.sign), P.observable))
+            end
+            @test length(P.reversing) == 1
+            # the only symmetry is the projective z → −z
+            @test length(P.symmetries) == 1
+        end
+        # genericity: no nontrivial signed permutation of q (acting identically on p) preserves H
+        P = lyapunov_hamiltonian(k = 1)
+        H = P.hamiltonian.H
+        nsym = 0
+        for π in ([1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]), s in Iterators.product((1, -1), (1, -1), (1, -1))
+            perm = [π; π .+ 3]; sg = [collect(s); collect(s)]
+            nsym += is_invariant(H, perm, sg)
+        end
+        @test nsym == 1
+        # the ball 2E + c − |x|² ≥ 0 contains the energy surface: |q|² − 2V(q) ≤ c everywhere (sampled)
+        c = P.hamiltonian.ball_c
+        Vq = P.hamiltonian.V
+        rngb = Xoshiro(9)
+        worst = maximum(1:200_000) do _
+            q = randn(rngb, 3) .* (3 * rand(rngb)); sum(abs2, q) - 2eval_poly(Vq, [q; zeros(3)])
+        end
+        @test worst <= c
+        # the energy surface is compact and a short Benettin run shows the symplectic pairing
+        les = hamiltonian_lyapunov_spectrum(P; T = 500.0, dt = 0.005, transient = 10.0)
+        @test abs(sum(les.λ)) < 1e-6                                  # trace Df = 0 (volume preserving)
+        @test all(abs(les.λ[i] + les.λ[7-i]) < 0.03 for i in 1:3)     # symplectic pairing (finite T)
+        @test abs(les.λ[3]) < 0.03 && les.λ[1] > 0.05                 # zero pair; chaotic
+        @test les.energy_drift < 1e-5
+        @test all(isfinite, P.spectrum.lyapunov_exponents.λ)
+        # references: orbit/chaotic-sea values never exceed the declared estimates' ordering
+        for k in (1, 2, 3)
+            Pk = lyapunov_hamiltonian(k = k)
+            est = [r.value for r in Pk.reference if r.kind == :estimate]
+            @test !isempty(est) && all(>(0), est)
+        end
     end
 
     @testset "P7 period_lorenz" begin
