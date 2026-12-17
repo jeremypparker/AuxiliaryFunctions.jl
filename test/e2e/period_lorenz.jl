@@ -5,7 +5,7 @@ include(joinpath(@__DIR__, "common.jl"))
 include(joinpath(@__DIR__, "..", "..", "examples", "auxfn", "period_lorenz.jl"))
 @testset "e2e period_lorenz" begin
     for (d, repo, lo, hi) in ((3, 0.5612, 600.0, 2000.0), (4, 0.6325, 500.0, 2000.0))
-        r = run_aux(e2e((degree = d, lo = lo, hi = hi, rtol = 1e-3)))
+        r = run_aux(e2e((degree = d, lo = lo, hi = hi, rtol = 1e-3, tol = 1e-11)))
         @test r.status == "OPTIMAL"
         @test r.trusted                         # a-posteriori check passed at the reported C
         @test r.bound <= 1.5586522              # never crosses the shortest periodic orbit
