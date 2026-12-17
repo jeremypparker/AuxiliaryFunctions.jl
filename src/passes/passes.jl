@@ -23,6 +23,9 @@ passname(p::AbstractPass) = string(nameof(typeof(p)))
 The pass pipeline used by `compile!` unless `set_passes!` was called:
 
 1. `CheckSymmetry`   — exact check that the declared symmetries hold on the IR;
+   `Homogenise`      — conditions on a sphere |z| = 1, even in z: homogeneous biform, sphere
+                       multiplier removed exactly (fibres, report 14 §1);
+   `IdealReduce`     — equalities forming a Gröbner basis: normal forms instead of free multipliers;
 2. `Cancellation`    — rows no Gram product can reach are linear constraints on the
                        decisions; solve them exactly (kernel reparametrisation);
 3. `GramBasis`       — Newton-polytope half-degree bases (free conditions) or full
@@ -32,7 +35,7 @@ The pass pipeline used by `compile!` unless `set_passes!` was called:
 5. `SignBlocks`      — exact GF(2) sign-symmetry block-diagonalisation (unadapted conditions);
 6. `Scaling`         — power-of-two variable scaling (exact congruence; conditioning).
 """
-default_passes() = AbstractPass[CheckSymmetry(), Cancellation(), GramBasis(), SymmetryBlocks(), SignBlocks(), Scaling()]
+default_passes() = AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(), Cancellation(), GramBasis(), SymmetryBlocks(), SignBlocks(), Scaling()]
 
 function run_passes!(ir::ProblemIR, passes)
     for p in passes

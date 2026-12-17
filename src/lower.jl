@@ -117,6 +117,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         grams = Any[]
         bsizes = Int[]
         if c.sense == :ge
+            nfr = ideal_reducer(c)          # normal forms modulo ideal-mode equalities (passes/ideals.jl)
             paircache = IdDict{Any,Any}()
             for blk in c.blocks
                 g = blk.localiser == 0 ? nothing : c.localisers[blk.localiser]
@@ -129,20 +130,22 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                         mab = monomul(blk.basis[a], blk.basis[b], w)
                         vi = 0
                         if g === nothing
-                            isrep(mab) || continue
-                            vi = posof(JuMP.index(_gram_entry(Q, a, b)))
-                            push!(Ir, rowof(mab)); push!(Jc, vi); push!(Vv, -mult); push!(Vp, -ModP(Int(mult)))
+                            for (mm, nf, np) in nf_terms(nfr, mab)
+                                isrep(mm) || continue
+                                vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
+                                push!(Ir, rowof(mm)); push!(Jc, vi); push!(Vv, -mult * nf); push!(Vp, -ModP(Int(mult)) * np)
+                            end
                         else
-                            for (γ, gc) in g.terms
-                                gm = monomul(γ, mab, w)
+                            for (γ, gc) in g.terms, (gm, nf, np) in nf_terms(nfr, monomul(γ, mab, w))
                                 isrep(gm) || continue
                                 vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
-                                push!(Ir, rowof(gm)); push!(Jc, vi); push!(Vv, -mult * _f64(gc))
-                                push!(Vp, -ModP(Int(mult)) * ModP(gc))
+                                push!(Ir, rowof(gm)); push!(Jc, vi); push!(Vv, -mult * _f64(gc) * nf)
+                                push!(Vp, -ModP(Int(mult)) * ModP(gc) * np)
                             end
                         end
                     end
                 else
+                    nfr === nothing || error("internal: ideal normal forms with symmetry-adapted blocks")
                     _lower_adapted_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes, paircache, w)
                 end
             end

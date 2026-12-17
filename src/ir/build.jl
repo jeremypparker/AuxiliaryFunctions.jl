@@ -232,7 +232,7 @@ _evenceil(d) = 2 * cld(max(d, 0), 2)
 
 "Estimated maximum monomial degree over the whole compiled problem."
 function estimate_degree(p::AuxProblem)
-    dyndeg = p.dynamics === nothing ? 1 : degree(p.dynamics)
+    dyndeg = p.dynamics === nothing ? 1 : degree(lie_dynamics(p))
     dmax = 0
     for c in p.conditions
         de = expr_degree(c.spec.expr, dyndeg)
@@ -244,7 +244,7 @@ function estimate_degree(p::AuxProblem)
     for f in p.functions
         dmax = max(dmax, ansatz_degree(f.ansatz))
     end
-    return dmax
+    return dmax + fibre_degree_slack(p)
 end
 
 function choose_width(p::AuxProblem)
@@ -262,7 +262,7 @@ end
 Compile the operator-level problem into exact sparse affine maps.
 """
 function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B}
-    dyn = prob.dynamics === nothing ? nothing : to_kernel(prob.dynamics, T, PackedMono{B})
+    dyn = prob.dynamics === nothing ? nothing : to_kernel(lie_dynamics(prob), T, PackedMono{B})   # + fibres
     dec = DecisionInfo()
     cache = OrbitCache{B}()
     tables = ElementTable{T,B}[]

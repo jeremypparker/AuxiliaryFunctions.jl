@@ -27,6 +27,7 @@ include("model/ansatz.jl")
 include("model/expressions.jl")
 include("model/sets.jl")
 include("model/problem.jl")
+include("fibres.jl")
 
 include("ir/ir.jl")
 include("ir/build.jl")
@@ -38,6 +39,8 @@ include("passes/cancellation.jl")
 include("passes/symmetry.jl")
 include("passes/scaling.jl")
 include("passes/symmetry_blocks.jl")
+include("passes/homogenise.jl")
+include("passes/ideals.jl")
 
 include("lower.jl")
 include("compile.jl")
@@ -54,5 +57,8 @@ export @state, @timevar, @auxfunction, @condition
 # compiler / pass API
 export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passes, reparametrize!,
     CheckSymmetry, Cancellation, GramBasis, SymmetryBlocks, SignBlocks, Scaling
+# fibres, homogenisation, ideals
+export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth, q,
+    Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce
 
 end

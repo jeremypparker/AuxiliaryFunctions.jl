@@ -170,6 +170,7 @@ end
 Candidate certificate structure for a :ge condition from its current support.
 """
 function gram_bases(c::ConditionIR{T,B}) where {T,B}
+    get(c.info, :structured, false) && return structured_gram_bases(c)   # passes/ideals.jl
     M = PackedMono{B}
     S = support(c)
     if isfree(c)
