@@ -295,5 +295,5 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     end
     H = sparse(1:N, 1:N, ones(T, N), N, N)
     return ProblemIR{T,B}(length(prob.vars), prob.nstates, prob.tvar, [v.name for v in prob.vars],
-        dec, H, conds, funs, copy(prob.symmetries), PassRecord[], Dict{Symbol,Any}())
+        dec, H, conds, funs, copy(prob.symmetries), PassRecord[], Dict{Symbol,Any}(:dynamics => prob.dynamics))
 end

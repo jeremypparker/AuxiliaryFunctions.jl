@@ -12,7 +12,7 @@ abstract type AbstractDynamics end
 ẋ_i = c_i + Σ_j L[i,j] x_j + Σ_{(j,k)} B_{ijk} x_j x_k, stored sparsely.
 
 - `c`: vector of length n (or `nothing`);
-- `L`: an n×n matrix (dense or sparse), or `nothing`;
+- `L`: an n×n matrix (dense or sparse), a vector of `(i, j, a)` triplets, or `nothing`;
 - `B`: an iterable of `(i, j, k, v)` tuples meaning ẋ_i += v·x_j·x_k.
   Duplicate (j,k)/(k,j) pairs are merged exactly at construction.
 
@@ -29,7 +29,13 @@ function QuadraticDynamics(c, L, B; n::Union{Nothing,Int} = nothing)
     nn = n !== nothing ? n : c !== nothing ? length(c) : size(L, 1)
     cc = c === nothing ? zeros(QQ, nn) : QQ[exact(x) for x in c]
     Lrows = [Tuple{Int,QQ}[] for _ in 1:nn]
-    if L !== nothing
+    if L isa AbstractVector          # triplets (i, j, a)
+        acc = [Dict{Int,QQ}() for _ in 1:nn]
+        for (i, j, a) in L
+            acc[i][j] = get(acc[i], j, zero(QQ)) + exact(a)
+        end
+        Lrows = [sort!([(j, a) for (j, a) in d if !iszero(a)]) for d in acc]
+    elseif L !== nothing
         if L isa SparseArrays.AbstractSparseMatrix
             I, J, V = findnz(L)
             for (i, j, v) in zip(I, J, V)
@@ -91,6 +97,7 @@ function PolyDynamics(fun::Function, n::Integer)
     return PolyDynamics(n, KP[KnownPoly(c isa PolyLike ? c : KnownPoly(c)).p for c in comps])
 end
 PolyDynamics(n::Integer, fun::Function) = PolyDynamics(fun, n)
+PolyDynamics(f::AbstractVector{<:Union{KnownPoly,AuxVar}}) = PolyDynamics(length(f), KP[KnownPoly(c).p for c in f])
 
 nstates(d::PolyDynamics) = d.n
 component(d::PolyDynamics, i::Int) = d.f[i]

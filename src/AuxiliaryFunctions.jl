@@ -36,6 +36,7 @@ include("passes/passes.jl")
 include("passes/gram_basis.jl")
 include("passes/cancellation.jl")
 include("passes/symmetry.jl")
+include("passes/scaling.jl")
 
 include("lower.jl")
 include("compile.jl")
@@ -47,10 +48,10 @@ export QuadraticDynamics, PolyDynamics, SignedPerm, SignSymmetry
 export Poly, Span, Bernstein, ⊕, ⊗
 export Lie, ∂t, at
 export FreeSet, BasicSet, Ball, Interval
-export compile!, compile_ir, stats, report, gram_values, coefficients, polynomial
+export compile!, compile_ir, compiled, stats, report, gram_values, coefficients, polynomial
 export @state, @timevar, @auxfunction, @condition
 # compiler / pass API
 export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passes, reparametrize!,
-    CheckSymmetry, Cancellation, GramBasis, SignBlocks
+    CheckSymmetry, Cancellation, GramBasis, SignBlocks, Scaling
 
 end

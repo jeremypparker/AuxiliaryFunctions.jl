@@ -1,14 +1,22 @@
 using Test
 
+"Include a test file in its own module (examples/problems/common.jl defines names like `lie`)."
+function include_isolated(path)
+    m = Module(Symbol(basename(path)))
+    Core.eval(m, :(include(p) = Base.include($m, p)))
+    Core.eval(m, :(using Test))
+    Base.include(m, path)
+end
+
 @testset "AuxiliaryFunctions" begin
-    include("test_core.jl")
-    include("test_dynamics.jl")
-    include("test_model.jl")
-    include("test_lowering.jl")
+    for f in ("test_core.jl", "test_dynamics.jl", "test_model.jl", "test_lowering.jl")
+        include_isolated(joinpath(@__DIR__, f))
+    end
     if get(ENV, "AUX_SKIP_E2E", "0") != "1"
         @testset "e2e" begin
             for f in sort(readdir(joinpath(@__DIR__, "e2e")))
-                endswith(f, ".jl") && include(joinpath(@__DIR__, "e2e", f))
+                (endswith(f, ".jl") && f != "common.jl") || continue
+                include_isolated(joinpath(@__DIR__, "e2e", f))
             end
         end
     end
