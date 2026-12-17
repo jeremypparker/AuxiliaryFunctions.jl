@@ -36,6 +36,8 @@ include("passes/passes.jl")
 include("passes/gram_basis.jl")
 include("passes/cancellation.jl")
 include("passes/symmetry.jl")
+include("core/group.jl")
+include("passes/wedderburn.jl")
 include("passes/scaling.jl")
 include("passes/symmetry_blocks.jl")
 
