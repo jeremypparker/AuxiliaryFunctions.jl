@@ -102,12 +102,34 @@ or by editing `default_passes()`. Rules:
 
 | pass | what it does | exact? |
 |---|---|---|
+| `Homogenise` | (fibres, report 14 §1) a `:ge` condition with an equality ±(1 − Σ_{i∈Z} z_i²) whose rows are all even in Z, and whose other generators avoid Z, is replaced by the homogeneous biform Σ_j p_j q^{(D−j)/2}: the sphere equality and its multiplier disappear. Sets `info[:homogeneous] = (vars, degree)` and `info[:structured]`. Skipped with non-diagonal symmetries | yes (equivalent cone; row transform) |
+| `IdealReduce` | equalities whose graded leading monomials are pairwise coprime (a Gröbner basis, e.g. any single equality) are imposed by normal forms: rows reduced, `info[:ideal]`, `info[:ideal_leads]`; Gram bases standard monomials; lowering reduces Gram products (`ideal_reducer`). Skipped with non-diagonal symmetries | yes (weakly better than capped multipliers) |
 | `CheckSymmetry` | verifies every declared `SignedPerm` leaves every reduced column, localiser and equality invariant (throws otherwise). The ansatz was Reynolds-averaged at build time (`symmetrize_table`), which this check justifies | yes |
 | `Cancellation` | rows of a `:ge` condition that no Gram product can reach (Newton basis, or degree > D with localisers), and all rows of multiplier-free `:eq` conditions, are linear constraints on the decisions; their exact affine kernel (mod-p elimination, rational reconstruction, exact verification) reparametrises the decisions; iterated to a fixpoint | yes |
 | `GramBasis` | free conditions: outer half-Newton-polytope basis (per-variable/degree box + random weights) with iterated zero-diagonal pruning; conditions on sets: full bases of degree ⌊(D − deg g_j)/2⌋ | yes (outer approximation) |
 | `SymmetryBlocks` | for a declared *abelian* group of signed permutations (at least one non-diagonal generator; skipped otherwise): closes each basis under the group, splits it orbit by orbit into character vectors (Float64 joint eigenvectors), one block per character (non-real character pairs as one Hermitian block), and switches the condition to orbit mode | exact in exact arithmetic; the change of basis is Float64 |
 | `SignBlocks` | (skips conditions already adapted by `SymmetryBlocks`) computes the sign-symmetry group of each condition exactly over GF(2) (the kernel of the support's parity vectors) and splits every Gram block by character | yes |
 | `Scaling` | power-of-two variable scaling x = S·y (rows × s^α, localisers rescaled) with automatic scales from a short simulation, then power-of-two column balancing of the reduced decisions | yes (equivalent problem) |
+
+## Row transforms (Homogenise, IdealReduce)
+
+These two passes change a condition into an *equivalent* one by an exact row
+transform R: `C ← R·C`, `A ← R·A`, `monos ←` the new rows. This is the one
+allowed exception to "never rewrite C"; each transform is appended to
+`c.info[:row_transforms]` (`(:homogenise, Z, D)` or `(:normal_form, idx, leads)`)
+so a verifier can map the final identity back: the original polynomial equals the
+transformed one modulo (q − 1), respectively the ideal. Run them before
+`Cancellation`.
+
+`c.info[:structured] = true` makes `gram_bases` delegate to
+`structured_gram_bases` (`passes/ideals.jl`): per Putinar block, monomials of
+total degree ≤ (D − deg g_j)/2 with exact z-degree D_z/2 on homogeneous sphere
+variables, half-Newton bounds in the directions no generator involves (free
+variables; box and random weights, only without localisers), and standard
+monomials of the ideal. `eqmults` of ideal-mode equalities are empty.
+
+The default order is now CheckSymmetry, Homogenise, IdealReduce, Cancellation,
+GramBasis, SymmetryBlocks, SignBlocks, Scaling.
 
 ## Useful helpers
 

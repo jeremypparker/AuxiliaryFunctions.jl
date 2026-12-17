@@ -21,12 +21,22 @@
 # Skipped when a non-diagonal symmetry is declared (orbit-mode lowering does not
 # reduce products yet).
 
-struct IdealReduce <: AbstractPass end
+"""
+    IdealReduce(; weights = nothing)
+
+`weights`: optional Dict(variable index => positive integer weight) for a weighted
+graded order (default all 1). E.g. for H = |p|²/2 + V(q) with quartic V, weight 2 on
+p makes a p² the leading term, so normal forms are at most linear in that p.
+"""
+Base.@kwdef struct IdealReduce <: AbstractPass
+    weights::Union{Nothing,Dict{Int,Int}} = nothing
+end
 
 # Graded order with x_n > … > x_1: compare degree, then exponents from the
 # highest variable down (a larger exponent of the highest variable wins).
-function _mless(a::PackedMono, b::PackedMono)
-    da, db = degree(a), degree(b)
+_wdeg(m::PackedMono, w) = w === nothing ? degree(m) : sum(get(w, v, 1) for v in indices(m); init = 0)
+function _mless(a::PackedMono, b::PackedMono, w = nothing)
+    da, db = _wdeg(a, w), _wdeg(b, w)
     da != db && return da < db
     ea = Dict(exponents(a)); eb = Dict(exponents(b))
     vs = sort!(collect(union(keys(ea), keys(eb))); rev = true)
@@ -36,7 +46,7 @@ function _mless(a::PackedMono, b::PackedMono)
     end
     return false
 end
-leading_monomial(h::SPoly) = reduce((a, b) -> _mless(a, b) ? b : a, keys(h.terms))
+leading_monomial(h::SPoly, w = nothing) = reduce((a, b) -> _mless(a, b, w) ? b : a, keys(h.terms))
 
 _coprime(a::PackedMono, b::PackedMono) = isempty(intersect(Set(indices(a)), Set(indices(b))))
 
@@ -78,7 +88,7 @@ function ideal_reducer(c::ConditionIR{T,B}) where {T,B}
     idx = get(c.info, :ideal, nothing)
     (idx === nothing || isempty(idx)) && return nothing
     gens = [c.equalities[k] for k in idx]
-    return NFReducer(gens, [leading_monomial(g) for g in gens])
+    return NFReducer(gens, c.info[:ideal_leads])     # leads are unchanged by diagonal scaling
 end
 
 "(monomial, Float64, ModP) terms of NF(m); identity without a reducer."
@@ -96,7 +106,7 @@ function run_pass!(p::IdealReduce, ir::ProblemIR{T,B}) where {T,B}
             idx = Int[]; leads = PackedMono{B}[]
             for (k, h) in enumerate(c.equalities)
                 iszero(h) && continue
-                L = leading_monomial(h)
+                L = leading_monomial(h, p.weights)
                 degree(L) == 0 && continue                     # constant: inconsistent, leave it
                 all(L2 -> _coprime(L, L2), leads) || continue
                 push!(idx, k); push!(leads, L)

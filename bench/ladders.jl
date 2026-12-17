@@ -16,5 +16,14 @@ const LADDERS = [
         ((2, 0), (2, 2), (4, 0), (4, 2), (4, 4), (6, 2), (6, 4), (8, 2))]),
     ("lyapunov_sum", "le_lorenz_k1", [(system = :lorenz, k = 1, degx = a, degz = b) for (a, b) in
         ((2, 2), (3, 2), (4, 2), (5, 2), (6, 2), (8, 2))]),
+    # aux-only LE ladders (keys the naive driver does not take: --method aux)
+    ("lyapunov_sum", "le_lorenz_k1_aux", [(system = :lorenz, k = 1, degx = a, degz = 2) for a in (2, 4, 6, 8, 10, 12)]),
+    ("lyapunov_sum", "le_lorenz_k2_aux", [(system = :lorenz, k = 2, degx = a, degz = 2) for a in (2, 4, 6, 8, 10)]),
+    ("lyapunov_sum", "le_duffing_k1_data", [(system = :duffing, k = 1, degx = a, degz = b, ansatz = :data) for (a, b) in
+        ((4, 2), (4, 4), (6, 2), (6, 4), (8, 2), (10, 2))]),
+    ("lyapunov_sum", "le_duffing_k1_mech", [(system = :duffing, k = 1, degx = a, degz = b, tangent = :mechanical) for (a, b) in
+        ((4, 2), (4, 4), (6, 2), (8, 2), (10, 2), (12, 2), (8, 4))]),
+    ("lyapunov_sum", "le_duffing_k1_mech_ball", [(system = :duffing, k = 1, degx = a, degz = b, tangent = :mechanical, ball = 16) for (a, b) in
+        ((2, 0), (2, 2), (4, 0), (4, 2), (6, 2), (8, 2), (10, 2))]),
     ("period_lorenz", "period_lorenz", [(degree = d,) for d in (3, 4, 5, 6, 7, 8, 9, 10)]),
 ]
