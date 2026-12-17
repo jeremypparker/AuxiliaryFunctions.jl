@@ -28,7 +28,7 @@ row = merge(row, (peak_gb = max(row.peak_gb, Sys.maxrss() / 2^30),))
 # validity against reference values that every valid bound must respect
 try
     # driver-only keys (aux LE drivers: ansatz, tangent, tol, ball, pweight, scale) are not constructor keywords
-    kw = Base.structdiff(params, NamedTuple{(:time_limit, :threads, :lo, :hi, :rtol, :ansatz, :tangent, :tol, :ball, :pweight, :scale)})
+    kw = Base.structdiff(params, NamedTuple{(:time_limit, :threads, :lo, :hi, :rtol, :ansatz, :tangent, :tol, :ball, :pweight, :scale, :formulation, :sub, :xdeg, :cap)})
     P = Base.invokelatest(getfield(Main, Symbol(problem)); kw...)
     msg = Base.invokelatest(ref_check, P, row.bound)
     isempty(msg) || (global row = merge(row, (notes = msg * "; " * row.notes,)))

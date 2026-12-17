@@ -19,6 +19,7 @@
 #   scale = :none | :auto   Scaling pass state scales (default :none: on {H = 3}, |x| = O(1))
 @isdefined(AUX_COMMON_LOADED) || include(joinpath(@__DIR__, "common_aux.jl"))
 include(joinpath(@__DIR__, "..", "problems", "lyapunov_hamiltonian.jl"))
+using Printf
 
 function aux_lyapunov_hamiltonian(P, params; passes = nothing)
     t0 = time()
@@ -49,9 +50,81 @@ function aux_lyapunov_hamiltonian(P, params; passes = nothing)
     return _solve_and_row(P, params, m, B, t0)
 end
 
+# ---------------------------------------------------------------------------------------------
+# Shifted-spectrum formulation (formulation = :shifted; src/shifted.jl, report 26):
+#
+#   w = fibre!(m, Compound(x, k))                 linear fibre, or with sub = :primitive
+#   w = fibre!(m, Subbundle(Compound(x, k), primitive_subbundle(Ω, k)))   Ω = conserved 2-form
+#   U(x, w) = wᵀU(x)w, U ∈ Poly(x; deg ≤ degx) ⊗ Homogeneous(w, 2)
+#   U − |w|² ≥ 0,  C|w|² − U ≥ 0,  2βU − Lie(U) − s|w|² ≥ 0 on {H = E}; bisection on β, max s
+#
+# Rows are x-monomials × w-quadratic forms (21 at k = 1, 105 at k = 2, 3 with sub = :primitive)
+# instead of the projective formulation's w-quartic ones. degz is ignored (the metric is
+# quadratic in w; pass degz = 0 to keep the problem constructor cheap). Extra params: sub = :full | :primitive (default :primitive for k ≥ 2),
+# xdeg (certificate x-degree, default max(degx + 2, 4) so that the quartic H − E acts), cap,
+# lo, hi, rtol.
+const SHIFTED_KEYS = (:formulation, :sub, :xdeg, :cap, :lo, :hi, :rtol, :ball, :pweight, :scale)
+
+function aux_lyapunov_hamiltonian_shifted(P, params)
+    t0 = time()
+    k = P.params.k
+    degx = P.params.degx
+    sub = get(params, :sub, k >= 2 ? :primitive : :full)
+    xdeg = get(params, :xdeg, max(degx + 2, 4))
+    iseven(xdeg) || (xdeg += 1)
+    energy = to_known(P.sets.Ω.eq[1])                 # H − E
+    threads = get(params, :threads, 8)
+    tl = Float64(get(params, :time_limit, 600.0))
+    info = Dict{Symbol,Any}()
+    setup = m -> begin
+        x = state!(m, PolyDynamics([to_known(fi) for fi in P.fibre.f]))
+        if sub == :primitive
+            Ωs = conserved_two_forms(m, x)
+            length(Ωs) == 1 || error("expected one conserved 2-form, found $(length(Ωs))")
+            w = fibre!(m, Subbundle(Compound(x, k), primitive_subbundle(Ωs[1], k)); name = :w)
+        else
+            w = fibre!(m, Compound(x, k); name = :w)
+        end
+        info[:m] = length(w)
+        n = 6 + length(w)
+        set_passes!(m, AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(), Cancellation(), GramBasis(),
+                                    SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, n))])
+        (w = w, U = Poly(x; deg = 0:degx) ⊗ Homogeneous(w, 2), on = BasicSet(; eqs = [energy]), xdegree = xdeg)
+    end
+    configure = m -> begin
+        set_attribute(m, "MSK_IPAR_NUM_THREADS", threads)
+        set_time_limit_sec(m, tl)
+    end
+    r = shifted_spectrum_bound(setup; optimizer = MosekTools.Optimizer, lo = get(params, :lo, 0.0),
+                               hi = get(params, :hi, 4.0 * k), cap = get(params, :cap, 100),
+                               rtol = get(params, :rtol, 1e-3), atol = 1e-4, configure)
+    total = time() - t0
+    hist = join([@sprintf("%.5g:%s%s", h.beta, h.status == MOI.OPTIMAL ? "" : string(h.status) * ":",
+                          isnan(h.margin) ? "NaN" : @sprintf("%.2e", h.margin)) for h in r.history], " ")
+    m = r.model
+    if m === nothing
+        return (problem = P.name, method = "aux", params = aux_paramstring(params), n = P.n, degree = P.degree,
+                bound = NaN, status = "INFEASIBLE_ALL", build_s = 0.0, solve_s = total, total_s = total,
+                peak_gb = Sys.maxrss() / 2^30, n_psd_blocks = -1, max_block = -1, n_rows = -1,
+                notes = "shifted: no feasible β in [lo, hi]; bisection " * hist)
+    end
+    chk = certificate_check(m)
+    chkstr = join([@sprintf("%s res %.1e eig %.1e", c.name, c.max_residual, c.min_eig) for c in chk], ", ")
+    st = stats(m)
+    notes = @sprintf("shifted k=%d sub=%s m=%d xdeg=%d cap=%s: β=%.6g margin=%.3e → bound β−s/2C; ", k, sub,
+                     info[:m], xdeg, string(get(params, :cap, 100)), r.beta, r.margin) *
+            "bisection ($(length(r.history)) SDPs, bracket [$(round(r.lo, sigdigits = 6)), $(round(r.hi, sigdigits = 6))]): " *
+            hist * "; check: " * chkstr
+    row = aux_row(P, params, m, r.bound, st.build_s + st.lower_s, total - st.build_s - st.lower_s; notes)
+    return merge(row, (status = string(termination_status(m)),))
+end
+
 function run_aux(params::NamedTuple)
-    kw = (; (k => v for (k, v) in pairs(problem_kwargs(params)) if !(k in (:ball, :pweight, :scale)))...)
+    kw = (; (k => v for (k, v) in pairs(problem_kwargs(params)) if !(k in SHIFTED_KEYS))...)
     P = lyapunov_hamiltonian(; kw...)
+    if get(params, :formulation, :projective) == :shifted
+        return aux_lyapunov_hamiltonian_shifted(P, params)
+    end
     row, _ = aux_lyapunov_hamiltonian(P, params)
     return row
 end

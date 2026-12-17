@@ -1,0 +1,127 @@
+# Unit tests: invariant sub-bundles of compound fibres (conserved 2-forms, the
+# symplectic primitive subspace), the shifted-spectrum (Lyapunov metric) bound
+# by bisection, and the a posteriori certificate check.
+using Test, AuxiliaryFunctions, JuMP, MosekTools, LinearAlgebra
+const AF = AuxiliaryFunctions
+const QQ = AF.QQ
+
+# 2-dof Hamiltonian H = ½|p|² + ½q1² + q2² + q1²q2² + q1³/3 + (q1⁴ + q2⁴)/20 (confining),
+# x = (q1, q2, p1, p2)
+ham2_dyn() = PolyDynamics(4) do x
+    q1, q2, p1, p2 = x
+    [p1, p2, -(q1 + 2 * q1 * q2^2 + q1^2 + q1^3 / 5), -(2 * q2 + 2 * q1^2 * q2 + q2^3 / 5)]
+end
+
+@testset "conserved 2-forms of the tangent cocycle" begin
+    m = AuxModel()
+    x = state!(m, ham2_dyn())
+    Ωs = conserved_two_forms(m, x)
+    @test length(Ωs) == 1
+    Ω = Ωs[1]
+    J = [0 0 1 0; 0 0 0 1; -1 0 0 0; 0 -1 0 0]
+    @test Ω == J || Ω == -J || rank(Float64.(hcat(vec(Ω), vec(J)))) == 1
+    # Lorenz: dissipative, no conserved 2-form
+    m2 = AuxModel()
+    y = state!(m2, PolyDynamics(3) do x
+        [10 * (x[2] - x[1]), x[1] * (28 - x[3]) - x[2], x[1] * x[2] - 8 // 3 * x[3]]
+    end)
+    @test isempty(conserved_two_forms(m2, y))
+end
+
+@testset "primitive sub-bundle: dimensions and exact invariance" begin
+    J6 = [zeros(Int, 3, 3) Matrix(1I, 3, 3); -Matrix(1I, 3, 3) zeros(Int, 3, 3)]
+    @test size(primitive_subbundle(J6, 1)) == (6, 6)
+    @test size(primitive_subbundle(J6, 2)) == (15, 14)
+    @test size(primitive_subbundle(J6, 3)) == (20, 14)
+    J4 = [0 0 1 0; 0 0 0 1; -1 0 0 0; 0 -1 0 0]
+    @test size(primitive_subbundle(J4, 2)) == (6, 5)
+    # invariance is verified exactly when the fibre is declared
+    m = AuxModel()
+    x = state!(m, ham2_dyn())
+    w = fibre!(m, Subbundle(Compound(x, 2), primitive_subbundle(J4, 2)))
+    @test length(w) == 5
+    s = w.spec
+    @test size(s.A) == (5, 5)
+    # a non-invariant subspace is rejected
+    m2 = AuxModel()
+    x2 = state!(m2, ham2_dyn())
+    @test_throws ArgumentError fibre!(m2, Subbundle(Compound(x2, 2), reshape(QQ[1, 0, 0, 0, 0, 0], 6, 1)))
+    # restricted growth: trace identity on the full compound is lost, but the restricted
+    # generator must equal W⁺ A W at a random point
+    m3 = AuxModel()
+    x3 = state!(m3, ham2_dyn())
+    z3 = fibre!(m3, Compound(x3, 2))
+    pt = QQ[1 // 3, -2 // 5, 3 // 7, 1 // 2]
+    Afull = [AF.evaluate(a, pt) for a in z3.spec.A]
+    Ared = [AF.evaluate(a, pt) for a in s.A]
+    Wn = AF.subbundle_basis(primitive_subbundle(J4, 2))
+    @test Afull * Wn == Wn * Ared
+end
+
+
+lin_setup(k) = m -> begin
+    x = state!(m, PolyDynamics(3) do y
+        [y[1], -2 * y[2], -3 * y[3]]
+    end)
+    w = fibre!(m, Compound(x, k))
+    (w = w, U = Homogeneous(w, 2), on = FreeSet())
+end
+
+@testset "shifted spectrum: linear system" begin
+    # ẋ = diag(1, −2, −3) x: M1 = 1, M2 = −1 (constant metric is exact)
+    for (k, val) in ((1, 1.0), (2, -1.0))
+        r = shifted_spectrum_bound(lin_setup(k); optimizer = Mosek.Optimizer, lo = -5.0, hi = 5.0, atol = 1e-4)
+        @test r.feasible
+        @test val - 1e-6 <= r.bound <= val + 2e-4
+        chk = certificate_check(r.model)
+        @test all(c -> c.max_residual < 1e-6, chk)
+        @test all(c -> c.min_eig > -1e-7, chk)
+    end
+end
+
+@testset "shifted spectrum: linear Hamiltonian, primitive sub-bundle" begin
+    # H = (p1² − q1²)/2 + (p2² + q2²)/2: spectrum {1, 0, 0, −1}; M1 = M2 = 1
+    for (k, prim) in ((1, false), (2, false), (2, true))
+        setup = m -> begin
+            x = state!(m, PolyDynamics(4) do y
+                [y[3], y[4], y[1], -y[2]]
+            end)
+            # decoupled: both dq_i∧dp_i are conserved; use their sum (the symplectic form)
+            Ω = conserved_two_forms(m, x)
+            J4 = [0 0 1 0; 0 0 0 1; -1 0 0 0; 0 -1 0 0]
+            @test length(Ω) == 2 && rank(Float64.(hcat(vec.(Ω)..., vec(J4)))) == 2
+            w = prim ? fibre!(m, Subbundle(Compound(x, k), primitive_subbundle(J4, k))) : fibre!(m, Compound(x, k))
+            @test length(w) == (prim ? 5 : binomial(4, k))
+            (w = w, U = Homogeneous(w, 2), on = FreeSet())
+        end
+        r = shifted_spectrum_bound(setup; optimizer = Mosek.Optimizer, lo = -3.0, hi = 5.0, atol = 1e-4, cap = 1e3)
+        @test r.feasible
+        @test 1 - 1e-6 <= r.bound <= 1 + 1e-3
+    end
+end
+
+@testset "shifted spectrum: nonlinear Hamiltonian on an energy surface" begin
+    # ham2 on H = 1: bounds valid for every metric degree, improving with the degree
+    H = m -> begin
+        q1, q2, p1, p2 = [AF.AuxVar(i, "") for i in 1:4]
+        (p1^2 + p2^2) / 2 + q1^2 / 2 + q2^2 + q1^2 * q2^2 + q1^3 / 3 + (q1^4 + q2^4) / 20
+    end
+    bounds = Float64[]
+    for d in (0, 2)
+        setup = m -> begin
+            x = state!(m, ham2_dyn())
+            # automatic state scaling makes MOSEK stall here (SLOW_PROGRESS); keep unit scales
+            set_passes!(m, AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(), Cancellation(), GramBasis(),
+                                        SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, 8))])
+            w = fibre!(m, Tangent(x))
+            (w = w, U = Poly(x; deg = 0:d) ⊗ Homogeneous(w, 2), on = BasicSet(; eqs = [H(m) - 1]), xdegree = d + 4)
+        end
+        r = shifted_spectrum_bound(setup; optimizer = Mosek.Optimizer, lo = 0.0, hi = 4.0, atol = 1e-3, rtol = 1e-2)
+        @test r.feasible
+        chk = certificate_check(r.model)
+        @test all(c -> c.max_residual < 1e-4, chk)
+        @test all(h -> h.status == MOI.OPTIMAL, r.history)
+        push!(bounds, r.bound)
+    end
+    @test bounds[2] < bounds[1]
+end

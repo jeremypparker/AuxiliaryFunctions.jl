@@ -44,6 +44,7 @@ include("passes/ideals.jl")
 
 include("lower.jl")
 include("compile.jl")
+include("shifted.jl")
 include("macros.jl")
 
 # modelling API
@@ -60,5 +61,8 @@ export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passe
 # fibres, homogenisation, ideals
 export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth, q,
     Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce
+# shifted spectrum, invariant sub-bundles, a posteriori checks (shifted.jl)
+export Subbundle, subbundle_basis, conserved_two_forms, primitive_subbundle, shifted_spectrum_bound,
+    shifted_feasibility, certificate_check
 
 end

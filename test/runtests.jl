@@ -9,7 +9,7 @@ function include_isolated(path)
 end
 
 @testset "AuxiliaryFunctions" begin
-    for f in ("test_core.jl", "test_dynamics.jl", "test_model.jl", "test_lowering.jl", "test_symmetry_blocks.jl", "test_fibres.jl")
+    for f in ("test_core.jl", "test_dynamics.jl", "test_model.jl", "test_lowering.jl", "test_symmetry_blocks.jl", "test_fibres.jl", "test_shifted.jl")
         include_isolated(joinpath(@__DIR__, f))
     end
     if get(ENV, "AUX_SKIP_E2E", "0") != "1"
