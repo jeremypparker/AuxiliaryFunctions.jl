@@ -57,7 +57,7 @@ function compile!(m::JuMP.Model; kwargs...)
     ir = compile_ir(m; kwargs...)
     tb = (time_ns() - t0) / 1e9
     z, Hf, lowered, tl = lower!(m, ir)
-    apply_param_faces!(m, ir)                # faces of user PSD matrices (passes/param_faces.jl)
+    post_lower!(m, ir, lowered)              # PSD-matrix faces, Gram normalisation (model/quad.jl)
     p.compiled = CompiledProblem(ir, z, Hf, lowered, tb, tl, coefftype(ir))
     return p.compiled
 end

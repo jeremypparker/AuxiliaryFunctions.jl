@@ -299,5 +299,5 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     return ProblemIR{T,B}(length(prob.vars), prob.nstates, prob.tvar, [v.name for v in prob.vars],
         dec, H, conds, funs, copy(prob.symmetries), PassRecord[], Dict{Symbol,Any}(:dynamics => prob.dynamics,
             :forced_zeros => copy(get(prob.options, :forced_zeros, Any[])),
-            :margin => get(prob.options, :margin, nothing) !== nothing))
+            :gram_scales => get(prob.options, :gram_scales, nothing)))
 end

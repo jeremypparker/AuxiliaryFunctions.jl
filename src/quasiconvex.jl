@@ -64,11 +64,16 @@ function minimize_parameter!(m, β::JuMP.VariableRef, t::JuMP.VariableRef; lo::R
         rl = probe(lo)
     end
     side = 0
+    width = hi / lo
     while hi / lo - 1 > rtol && length(trail) < maxsolves
         tl, th = rl.t, rh.t
         geo = sqrt(lo * hi)
         b = geo
-        if isfinite(tl) && isfinite(th) && tl < 0 < th && th < cap * (1 - 1e-6)
+        # safeguard: a secant step is used only while it keeps halving the bracket (t(β) is noisy
+        # near the threshold: the margin there is at the solver's accuracy)
+        shrinking = log(hi / lo) <= 0.5 * log(width)
+        width = hi / lo
+        if shrinking && isfinite(tl) && isfinite(th) && tl < 0 < th && th < cap * (1 - 1e-6)
             wl = side == -1 ? 0.5 : 1.0     # Illinois: halve the weight of a retained endpoint
             wh = side == 1 ? 0.5 : 1.0
             b = (lo * wh * th - hi * wl * tl) / (wh * th - wl * tl)

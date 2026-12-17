@@ -56,7 +56,7 @@ export Lie, ∂t, at
 export FreeSet, BasicSet, Ball, Interval
 export compile!, compile_ir, compiled, stats, report, gram_values, coefficients, polynomial
 export @state, @timevar, @auxfunction, @condition
-export quad, gram_margin!, forced_zeros!, @forced_zeros, Equilibria, QExt, check_certificate, minimize_parameter!
+export quad, gram_margin!, forced_zeros!, @forced_zeros, Equilibria, QExt, check_certificate, minimize_parameter!, set_gram_scales!, gram_scales_from, gram_transforms_from
 # compiler / pass API
 export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passes, reparametrize!,
     CheckSymmetry, Cancellation, GramBasis, SymmetryBlocks, SignBlocks, Scaling, ForcedZeros, ParamFaces

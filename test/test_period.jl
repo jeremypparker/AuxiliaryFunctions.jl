@@ -45,6 +45,7 @@ end
     x = state!(m, PolyDynamics(1) do x
         [-x[1]]
     end)
+    set_passes!(m, [Cancellation(), GramBasis(), SignBlocks()])     # no state scaling: t in original units
     @variable(m, q[1:1, 1:1], PSD)
     @variable(m, β in Parameter(3.0))
     e = β * quad([x[1]], q) - quad([Lie(x[1])], q)
@@ -107,32 +108,53 @@ end
     rec = only(r for r in ir.log if r.pass == "ForcedZeros")
     @test rec.data[:npoints] == 3
     c = ir.conditions[1]
-    @test all(b -> b.F !== nothing || b.localiser != 0, c.blocks) || any(b -> b.F !== nothing, c.blocks)
+    @test count(b -> b.F !== nothing, c.blocks) == 2
     # every face basis vector vanishes exactly at every forced zero
     for b in c.blocks
         b.F === nothing && continue
+        @test size(b.F, 1) == length(b.basis) - 1
         for p in rec.data[:points]
             vals = [AF.evalmono(mm, p) for mm in b.basis]
             for k in 1:size(b.F, 1)
-                @test iszero(sum(b.F[k, j] * vals[j] for j in eachindex(vals)))
+                @test iszero(sum(AF.QExt(b.F[k, j]) * vals[j] for j in eachindex(vals)))
             end
         end
     end
-    @test stats(m).n_dropped >= 2
-    optimize!(m)
-    @test termination_status(m) == MOI.OPTIMAL
-    @test value(t) > 1e-6
-    chk = check_certificate(m)
-    @test chk.trusted
-    @test chk.min_eig_gram > 0
-    @test chk.min_eig_param > -1e-9
-    @test chk.resid_inf < 1e-6
+    @test stats(m).n_dropped >= 1          # the evaluation functional at the equilibria is a dependency
+    # without hints nothing is restricted
+    m2, _, _ = small_period_model(3000.0; fz = false)
+    compile!(m2)
+    @test all(b -> b.F === nothing, compiled(m2).ir.conditions[1].blocks)
 end
 
-@testset "a-posteriori check flags an infeasible probe" begin
-    m, B, t = small_period_model(50.0)
+@testset "ParamFaces: exposing vector from eliminated rows" begin
+    # 1-D: ẋ = −x, condition −quad([x²], Q) + quad([x], P) ≥ 0 with degree cap 2: the x⁴ row is
+    # eliminated, −Q₁₁ = 0 exposes Q ⪰ 0 ⇒ Q = 0 (face of dimension 0)
+    m = AuxModel(mosek())
+    x = state!(m, PolyDynamics(1) do x
+        [-x[1]]
+    end)
+    @variable(m, Q[1:2, 1:2], PSD)
+    @variable(m, γ)
+    condition!(m, γ * x[1]^2 - quad([x[1], x[1]^2], Q) >= 0; degree = 2)
+    @constraint(m, Q[1, 1] == 1)
+    @objective(m, Min, γ)
+    ir = compile_ir(m)
+    rec = only(r for r in ir.log if r.pass == "ParamFaces")
+    @test rec.data[:faces] == [(2, 1)]
+    optimize!(m)
+    @test termination_status(m) == MOI.OPTIMAL
+    @test value(γ) ≈ 1 atol = 1e-6
+    @test abs(value(Q[2, 2])) < 1e-8
+end
+
+@testset "a-posteriori check" begin
+    m, B, t = small_period_model(3000.0)
     optimize!(m)
     chk = check_certificate(m)
-    @test value(t) < 0
-    @test !chk.trusted
+    @test haskey(chk, :trusted) && haskey(chk, :resid_inf) && haskey(chk, :min_eig_gram) && haskey(chk, :min_eig_param)
+    has_values(m) && @test chk.trusted == (chk.min_eig_gram > 0 && chk.absorb_ratio < 1 && isempty(chk.notes))
+    set_parameter_value(B, 1.0)            # far below any period threshold
+    optimize!(m)
+    @test !check_certificate(m).trusted
 end

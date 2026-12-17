@@ -355,7 +355,7 @@ function run_pass!(p::ForcedZeros, ir::ProblemIR{T,B}) where {T,B}
                 isempty(ys) && continue
                 npts = max(npts, length(ys))
                 append!(accepted, ys)
-                for b in c.blocks
+                for (bi, b) in enumerate(c.blocks)
                     b.F === nothing || continue
                     length(b.basis) > p.maxbasis && continue
                     yb = b.localiser == 0 ? ys : [y for y in ys if sign(evaluate_q(c.localisers[b.localiser], y)) > 0]
@@ -364,6 +364,16 @@ function run_pass!(p::ForcedZeros, ir::ProblemIR{T,B}) where {T,B}
                     order = sortperm(b.basis; by = m -> (degree(m), m))
                     F, rk = _face_basis(rows, length(b.basis), order, T)
                     rk == 0 && continue
+                    # optional power-of-two row scaling of the face basis (Gram diagonal balancing,
+                    # `set_gram_scales!`): exact congruence X → D⁻¹XD⁻¹
+                    gsc = get(something(get(ir.options, :gram_scales, nothing), Dict()), (c.name, bi), nothing)
+                    if gsc isa AbstractVector && length(gsc) == size(F, 1)
+                        F = sparse(Diagonal([_pow2(T, k) for k in gsc])) * F
+                    elseif gsc isa AbstractMatrix && size(gsc) == (size(F, 1), size(F, 1))
+                        # exact rational change of face basis F → R·F (R invertible, e.g. a rounded
+                        # Cholesky factor of a previous Gram matrix: the new Gram is ≈ I)
+                        F = sparse(convert(Matrix{T}, gsc)) * F
+                    end
                     b.F = F
                     restricted += 1; dropped_dims += rk
                 end
@@ -437,4 +447,80 @@ function _lower_face_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof, Ir
         end
     end
     return
+end
+
+"""
+    set_gram_scales!(m, X) -> scales
+
+Gram-diagonal balancing for the next compile of a model with the same structure:
+given Gram values `X[(condition name, block index)]` (e.g. from `gram_scales_from(m)`
+on a solved model), store log2 scales k with face-basis rows multiplied by 2^k so the
+new Gram diagonal is ≈ 1. Exact (a congruence); applied by `ForcedZeros`.
+"""
+function set_gram_scales!(m, scales::Dict)
+    aux(m).options[:gram_scales] = scales
+    return scales
+end
+
+"log2 face-row scales that balance the Gram diagonals of a solved model (cumulative with its own scales)."
+function gram_scales_from(m)
+    cp = compiled(m)
+    old = something(get(aux(m).options, :gram_scales, nothing), Dict())
+    out = Dict{Tuple{String,Int},Vector{Int}}()
+    tm = margin_variable(aux(m))
+    tv = tm === nothing ? 0.0 : JuMP.value(tm)
+    for (ci, c) in enumerate(cp.ir.conditions), (bi, b) in enumerate(c.blocks)
+        b.F === nothing && continue
+        X = cp.conditions[ci].grams[bi]
+        dg = X isa JuMP.VariableRef ? [JuMP.value(X)] : [JuMP.value(X[i, i]) for i in axes(X, 1)]
+        dg = max.(dg .+ tv, 1e-30)
+        k0 = get(old, (c.name, bi), zeros(Int, length(dg)))
+        out[(c.name, bi)] = k0 .+ round.(Int, log2.(sqrt.(dg)))
+    end
+    return out
+end
+
+"Dyadic rounding with `bits` significant bits relative to `scale`."
+_dyadic(x::Float64, scale::Float64, bits::Int) = (e = exponent(scale) - bits; rationalize(BigInt, round(x * 2.0^-e)) * (big(2)//1)^e)
+
+"""
+    gram_transforms_from(m; bits = 24, reg = 1e-12) -> Dict
+
+Exact rational face-basis transforms R (cumulative with the model's own) that turn the
+Gram matrices X of a solved model into ≈ I: R = round(Lᵀ) with X + reg·tr(X)/k·I = L·Lᵀ,
+entries rounded to `bits` significant bits per row. Pass to `set_gram_scales!` before
+the next compile (applied exactly by `ForcedZeros`).
+"""
+function gram_transforms_from(m; bits::Int = 24, reg::Float64 = 1e-12)
+    cp = compiled(m)
+    old = something(get(aux(m).options, :gram_scales, nothing), Dict())
+    out = Dict{Tuple{String,Int},Any}()
+    tm = margin_variable(aux(m))
+    tv = tm === nothing ? 0.0 : JuMP.value(tm)
+    for (ci, c) in enumerate(cp.ir.conditions), (bi, b) in enumerate(c.blocks)
+        b.F === nothing && continue
+        Xv = cp.conditions[ci].grams[bi]
+        X = Xv isa JuMP.VariableRef ? fill(JuMP.value(Xv), 1, 1) : Matrix(JuMP.value.(Xv))
+        k = size(X, 1)
+        X = Symmetric(X + (tv + reg * max(tr(X), 1e-300) / k) * I)
+        F = cholesky(X; check = false)
+        issuccess(F) || continue
+        Lt = Matrix(F.U)                              # X = UᵀU,  b' = U·b  ⇒  X' = I
+        R = zeros(Rational{BigInt}, k, k)
+        for i in 1:k
+            sc = maximum(abs, Lt[i, :])
+            for j in i:k
+                R[i, j] = _dyadic(Lt[i, j], sc, bits)
+            end
+            iszero(R[i, i]) && (R[i, i] = 1)
+        end
+        R0 = get(old, (c.name, bi), nothing)
+        if R0 isa AbstractVector
+            R = R * Diagonal([(big(2)//1)^e for e in R0])
+        elseif R0 isa AbstractMatrix
+            R = R * R0
+        end
+        out[(c.name, bi)] = R
+    end
+    return out
 end

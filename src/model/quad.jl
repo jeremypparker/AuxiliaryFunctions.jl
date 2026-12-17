@@ -177,19 +177,45 @@ end
 # ---------------------------------------------------------------- Gram margin
 
 """
-    gram_margin!(m; cap = nothing) -> t
+    gram_margin!(m; cap = nothing, normalize = false) -> t
 
-Add a scalar t such that every Gram block of every condition is Y + t·I with
+Add a scalar t such that every Gram block of every condition is X = Y + t·I with
 Y ⪰ 0 (t may be negative). Maximise t for the margin problem; `cap` bounds it.
+`normalize = true` adds Σ_b tr X_b = Σ_b dim X_b (the Gram matrices have average
+eigenvalue 1, so t ≤ 1 is a relative margin and needs no other normalisation of a
+homogeneous problem).
 """
-function gram_margin!(m; cap = nothing)
+function gram_margin!(m; cap = nothing, normalize::Bool = false)
     p = aux(m)
     _check_open(p)
     haskey(p.options, :margin) && return p.options[:margin]
     t = JuMP.@variable(m, base_name = "margin")
     cap === nothing || JuMP.@constraint(m, t <= cap)
     p.options[:margin] = t
+    p.options[:margin_normalize] = normalize
     return t
+end
+
+"Hooks run by `compile!` after lowering."
+function post_lower!(m, ir, lowered)
+    apply_param_faces!(m, ir)
+    p = aux(m)
+    t = margin_variable(p)
+    if t !== nothing && get(p.options, :margin_normalize, false)
+        tr_ = JuMP.AffExpr(0.0)
+        n = 0
+        for c in lowered, X in c.grams
+            if X isa JuMP.VariableRef
+                JuMP.add_to_expression!(tr_, X); n += 1
+            else
+                for i in axes(X, 1)
+                    JuMP.add_to_expression!(tr_, real(X[i, i])); n += 1
+                end
+            end
+        end
+        n > 0 && JuMP.@constraint(m, tr_ + n * t == n)
+    end
+    return
 end
 margin_variable(p::AuxProblem) = get(p.options, :margin, nothing)
 
