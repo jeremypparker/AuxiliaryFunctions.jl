@@ -111,3 +111,46 @@ ringpoly(p::LS.Poly, n) = to_ring(p, n)
         @test replay_flux_ring(fe, r.z, 16)
     end
 end
+
+include(joinpath(@__DIR__, "..", "research", "l96_local", "FourierHead.jl"))
+
+@testset "l96 Fourier lift" begin
+    n = 4
+    roots = Complex{LS.Q}[1, im, -1, -im]
+    transform(y) = [sum(y[j+1]*roots[mod(-j*k,n)+1] for j in 0:n-1)/n for k in 0:n-1]
+    y = LS.Q[2//3, -5//4, 7//8, 3//2]
+    f = ring_f(y,n,8)
+    z, dz = transform(y), transform(f)
+    E = sum(abs2,y)/(2n)
+    value(p) = sum(c*prod((k == FourierHead.ENERGY ? E : z[k+1] for k in m); init=1)
+                   for (m,c) in p)
+    field = FourierHead.field(n,8,roots)
+    @test [value(field[k+2]) for k in 0:n-1] == dz
+    @test value(field[1]) == sum(y .* f)/n
+    @test value(FourierHead.energy_relation(n,eltype(roots))) == 0
+    @test value(FourierHead.observable(n,roots,false)) == sum(abs2,y-circshift(y,1))/n
+    @test value(FourierHead.observable(n,roots,true)) == y[1]^2
+    comparison = FourierHead.uniform_checks()
+    @test comparison.lower < comparison.upper < comparison.safe_upper
+    # Check the rational uniform certificate against the independent site Lie derivative.
+    for n in (4,7)
+        c = comparison.cosine
+        a,b,centre,upper = FourierHead.quadratic_tangent(c)
+        m = canon([[i] => 1//n for i in 1:n])
+        E = sumsq(1:n; c=1//(2n))
+        V = padd(pscale(E,a),pscale(m,b))
+        phi = lorenz96(; n, observable=:diffsq).observable
+        residual = padd(constpoly(comparison.safe_upper/64), pscale(phi,-1),
+                        pscale(lie(V,ring_dyn(n)),-1))
+        square(p) = pmul(p,p)
+        witness = psub(m,constpoly(centre))
+        cert = padd(constpoly((comparison.safe_upper-upper)/64),pscale(square(witness),a))
+        for i in 1:n
+            localmode = canon([[mod1(i-1,n)] => 1//2, [mod1(i+1,n)] => 1//2, [i] => -c])
+            localmode = psub(localmode,pscale(m,1-c))
+            cert = padd(cert,pscale(square(localmode),-16b/n))
+        end
+        @test iszeropoly(psub(residual,cert))
+    end
+
+end
