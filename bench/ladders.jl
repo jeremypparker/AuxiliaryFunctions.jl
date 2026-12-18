@@ -4,12 +4,12 @@ const LADDERS = [
     ("lorenz_mean", "lorenz_mean_z", [(degree = d, observable = :z) for d in (2, 4, 6, 8)]),
     ("lorenz_mean", "lorenz_mean_z2", [(degree = d, observable = :z2) for d in (2, 4, 6, 8)]),
     ("lorenz96", "lorenz96_d2", [(n = n, degree = 2) for n in (8, 16, 32, 64, 128, 256, 512, 1024)]),
-    ("lorenz96", "lorenz96_x1_d2", [(n = n, degree = 2, observable = :x1sq) for n in (8, 16, 32, 64, 128, 256)]),
-    ("lorenz96", "lorenz96_d4", [(n = n, degree = 4) for n in (4, 6, 8, 12, 16, 24, 32, 48, 64)]),
+    ("lorenz96", "lorenz96_x1_d2", [(n = n, degree = 2, observable = :x1sq) for n in (8, 16, 32, 64, 128, 256, 512)]),
+    ("lorenz96", "lorenz96_d4", [(n = n, degree = 4) for n in (4, 6, 8, 12, 16, 24, 32, 48, 64, 96)]),
     ("lorenz96", "lorenz96_x1_d4", [(n = n, degree = 4, observable = :x1sq) for n in (4, 5, 6, 8, 12, 16, 24, 32)]),
     ("kolmogorov", "kolmogorov_d2", [(kx = k[1], ky = k[2], degree = 2) for k in
-        ((1, 4), (2, 4), (3, 4), (4, 4), (5, 5), (6, 6), (7, 7), (8, 8), (10, 10), (12, 12), (16, 16))]),
-    ("ks_galerkin", "ks_d2", [(N = N, degree = 2) for N in (8, 16, 32, 64, 128, 256, 512)]),
+        ((1, 4), (2, 4), (3, 4), (4, 4), (5, 5), (6, 6), (7, 7), (8, 8), (10, 10), (12, 12), (16, 16), (20, 20), (24, 24), (32, 32))]),
+    ("ks_galerkin", "ks_d2", [(N = N, degree = 2) for N in (8, 16, 32, 64, 128, 256, 512, 1024)]),
     ("ks_galerkin", "ks_d4", [(N = N, degree = 4) for N in (4, 6, 8, 10, 12, 16, 20, 24, 32)]),
     ("barrier_time", "barrier_vdp", [(degree = d,) for d in (4, 6, 8, 10, 12, 14, 16, 18, 20)]),
     ("lyapunov_sum", "le_duffing_k1", [(system = :duffing, k = 1, degx = a, degz = b) for (a, b) in

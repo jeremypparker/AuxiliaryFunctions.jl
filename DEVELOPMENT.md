@@ -22,7 +22,7 @@ AuxiliaryFunctions.jl/
   examples/
     problems/             shared problem data: one file per problem (owned by suite)
     naive/                naive SumOfSquares+MOSEK baselines (owned by suite)
-    aux/                  the same problems via AuxiliaryFunctions (owned by core / pass agents)
+    auxfn/                the same problems via AuxiliaryFunctions (`aux` is a reserved Windows name; `--method aux` is an alias)
   bench/
     Project.toml          benchmark environment: SumOfSquares, DynamicPolynomials, MosekTools,
                           plus AuxiliaryFunctions via a [sources] path
@@ -40,7 +40,7 @@ Every problem file is plain Julia with **no dependency on the package or on SumO
 - size parameters;
 - any reference values from the literature.
 
-The format is defined in `examples/problems/README.md` (suite agent). Both `naive/` and `aux/` consume these files, so the two runs always solve the same mathematical problem.
+The format is defined in `examples/problems/README.md` (suite agent). Both `naive/` and `auxfn/` consume these files, so the two runs always solve the same mathematical problem.
 
 ## Result record
 

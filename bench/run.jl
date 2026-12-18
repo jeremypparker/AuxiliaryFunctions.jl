@@ -1,6 +1,6 @@
 # Benchmark harness.
 #
-#   julia --project=bench bench/run.jl [labels or problems...] [--method naive|aux|both]
+#   julia --project=bench bench/run.jl [labels or problems...] [--method naive|auxfn|both]  (aux = alias of auxfn)
 #         [--limit 600] [--mem 8] [--threads 8] [--from <params substring>] [--summary-only]
 #         [--keep-going]   (continue past numerical failures; still stop on time/memory kills)
 #
@@ -11,6 +11,9 @@
 using Printf, Dates
 
 include(joinpath(@__DIR__, "ladders.jl"))
+
+"Driver directory under examples/ for a method name (`aux` is a reserved device name on Windows: alias of `auxfn`)."
+method_dir(m) = m == "aux" ? "auxfn" : m
 
 const JULIA = joinpath(Sys.BINDIR, Base.julia_exename())
 const RESULTS = joinpath(@__DIR__, "results")
@@ -113,7 +116,7 @@ end
 isgood(row) = row.status in ("OPTIMAL", "ALMOST_OPTIMAL") && !isnan(row.bound) && !occursin("REF-VIOLATION", string(row.notes))
 
 function run_ladder(problem, label, rungs, method; limit, memgb, threads, from = "", keep_going = false)
-    script = joinpath(@__DIR__, "..", "examples", method, problem * ".jl")
+    script = joinpath(@__DIR__, "..", "examples", method_dir(method), problem * ".jl")
     isfile(script) || (println("skip $label/$method: no $(script)"); return)
     started = from == ""
     for (i, p) in enumerate(rungs)
@@ -137,7 +140,7 @@ include(joinpath(@__DIR__, "summary.jl"))
 function main(args)
     sel, o = parse_args(args)
     if !o["summary-only"]
-        methods = o["method"] == "both" ? ["naive", "aux"] : [o["method"]]
+        methods = o["method"] == "both" ? ["naive", "auxfn"] : [method_dir(o["method"])]
         for (problem, label, rungs) in LADDERS
             isempty(sel) || label in sel || problem in sel || continue
             for m in methods

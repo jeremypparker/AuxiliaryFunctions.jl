@@ -18,7 +18,22 @@ function _aux_optimize_hook(m::JuMP.Model; kwargs...)
     p = aux(m)
     p.compiled === nothing && compile!(m)
     refresh_bilinear!(m)                     # parameter values → coupling coefficients (model/quad.jl)
-    return JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
+    JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
+    # rescale-and-retry from the stalled iterate (src/rescale.jl)
+    for _ in 1:get(p.options, :rescale_retries, _default_rescale_retries(p))
+        st = JuMP.termination_status(m)
+        (st in _RETRY_STATUSES && JuMP.has_values(m)) || break
+        cp = p.compiled
+        u = try
+            retry_scales(cp)
+        catch
+            break
+        end
+        all(iszero, u) && break
+        relower!(m, u; reason = string(st))
+        JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
+    end
+    return nothing
 end
 
 """

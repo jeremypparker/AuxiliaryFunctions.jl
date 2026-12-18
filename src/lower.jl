@@ -63,6 +63,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         z[j] = JuMP.@variable(model, base_name = "z$j")
     end
     # link the remaining user scalars: s_i = H[i,1] + Σ_j H[i,j+1] z_j
+    links = Any[]
     for i in 1:N
         (ir.dec.kind[i] == :scalar && !reused_scalar[i]) || continue
         expr = JuMP.AffExpr(0.0)
@@ -74,8 +75,11 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                 JuMP.add_to_expression!(expr, v, z[j-1])
             end
         end
-        JuMP.@constraint(model, ir.dec.jumpvar[i] == expr)
+        push!(links, JuMP.@constraint(model, ir.dec.jumpvar[i] == expr))
     end
+    ir.options[:link_constraints] = links
+    mvars = JuMP.VariableRef[]
+    ir.options[:multiplier_vars] = mvars
     zidx = [z[j] isa JuMP.VariableRef ? JuMP.index(z[j]) : error("internal: non-variable z") for j in 1:nz]
     elim = _bilinear_elimination!(model, ir)      # Parameter couplings → row coefficients (model/quad.jl)
     # ---- conditions
@@ -89,17 +93,10 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         end
         # symmetry-adapted mode: rows only on orbit representatives (min monomial of a consistent orbit)
         ogens = get(c.info, :orbit_gens, nothing)
-        ocache = OrbitCache{B}()
-        orep = Dict{Int,Union{Nothing,PackedMono{B}}}()
-        function isrep(m)
-            ogens === nothing && return true
-            id, _ = orbit_of!(ocache, ogens, m)
-            r = get!(orep, id) do
-                orb, ok = ocache.orbits[id]
-                ok ? minimum(keys(orb)) : nothing
-            end
-            return r == m
-        end
+        ogroup = ogens === nothing ? nothing : get(c.info, :orbit_group, nothing)
+        ogens !== nothing && ogroup === nothing && (ogroup = SymGroup(ogens; nvars = ir.nvars))
+        ccache = ogroup === nothing ? nothing : CanonCache{B}(ogroup)
+        isrep(m) = ogens === nothing ? true : AuxiliaryFunctions.isrep(ccache, m)
         # entries: (row, column key, value); column key: Int ≥ 1 → MOI var position in `vars`, 0 → constant
         vars = MOI.VariableIndex[]
         varpos = Dict{MOI.VariableIndex,Int}()
@@ -126,6 +123,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                 g = blk.localiser == 0 ? nothing : c.localisers[blk.localiser]
                 if blk.F !== nothing
                     nfr === nothing || error("forced-zero face blocks are not yet supported together with ideal normal forms")
+                    ogens === nothing || error("forced-zero face blocks are not yet supported with orbit-representative rows (non-diagonal symmetry)")
                     _lower_face_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, grams, bsizes, w,
                         tvar === nothing ? 0 : posof(tvar))
                 elseif blk.U === nothing
@@ -133,26 +131,27 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                     Q = _psd_block(model, d)
                     push!(grams, Q); push!(bsizes, d)
                     for a in 1:d, b in a:d
-                        mult = a == b ? 1.0 : 2.0
+                        mult = a == b ? 1 : 2
                         mab = monomul(blk.basis[a], blk.basis[b], w)
                         vi = 0
-                        if g === nothing
-                            for (mm, nf, np) in nf_terms(nfr, mab)
-                                isrep(mm) || continue
-                                vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
-                                push!(Ir, rowof(mm)); push!(Jc, vi); push!(Vv, -mult * nf); push!(Vp, -ModP(Int(mult)) * np)
-                                if a == b && tvar !== nothing
-                                    push!(Ir, rowof(mm)); push!(Jc, posof(tvar)); push!(Vv, -nf); push!(Vp, -np)
+                        for (γ, gc) in (g === nothing ? ((one(PackedMono{B}), one(T)),) : g.terms)
+                            gm = g === nothing ? mab : monomul(γ, mab, w)
+                            # normal form modulo ideal-mode equalities (identity without a reducer)
+                            for (mm, nf, np) in nf_terms(nfr, gm)
+                                if ogens === nothing
+                                    r = mm; f64 = nf; fp = np
+                                else
+                                    # Q need not be invariant: match the orbit average R(σ) at the
+                                    # representative (coefficient s/|orbit| of every orbit member)
+                                    r, sg, o = canon!(ccache, mm)
+                                    sg == 0 && continue
+                                    f64 = nf * sg / o; fp = np * ModP(sg) * inv(ModP(o))
                                 end
-                            end
-                        else
-                            for (γ, gc) in g.terms, (gm, nf, np) in nf_terms(nfr, monomul(γ, mab, w))
-                                isrep(gm) || continue
                                 vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
-                                push!(Ir, rowof(gm)); push!(Jc, vi); push!(Vv, -mult * _f64(gc) * nf)
-                                push!(Vp, -ModP(Int(mult)) * ModP(gc) * np)
+                                push!(Ir, rowof(r)); push!(Jc, vi); push!(Vv, -mult * f64 * _f64(gc)); push!(Vp, -ModP(mult) * fp * ModP(gc))
                                 if a == b && tvar !== nothing
-                                    push!(Ir, rowof(gm)); push!(Jc, posof(tvar)); push!(Vv, -_f64(gc) * nf); push!(Vp, -ModP(gc) * np)
+                                    # Gram margin X = Y + t·I: t enters like the diagonal entry (same row map)
+                                    push!(Ir, rowof(r)); push!(Jc, posof(tvar)); push!(Vv, -f64 * _f64(gc)); push!(Vp, -fp * ModP(gc))
                                 end
                             end
                         end
@@ -167,7 +166,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                 h = c.equalities[k]
                 if ogens === nothing
                     for β in basis
-                        λ = JuMP.@variable(model, base_name = "λ")
+                        λ = JuMP.@variable(model, base_name = "λ"); push!(mvars, λ)
                         vi = posof(JuMP.index(λ))
                         for (γ, hc) in h.terms
                             push!(Ir, rowof(monomul(γ, β, w))); push!(Jc, vi); push!(Vv, -_f64(hc)); push!(Vp, -ModP(hc))
@@ -181,7 +180,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                         orb, ok = mono_orbit(ogens, β)
                         union!(seenb, keys(orb))
                         ok || continue
-                        λ = JuMP.@variable(model, base_name = "λ")
+                        λ = JuMP.@variable(model, base_name = "λ"); push!(mvars, λ)
                         vi = posof(JuMP.index(λ))
                         for (β2, sβ) in orb, (γ, hc) in h.terms
                             gm = monomul(γ, β2, w)
@@ -211,9 +210,21 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         kept = findall(keep)
         terms = MOI.VectorAffineTerm{Float64}[]
         consts = zeros(length(kept))
+        rowscale = get(ir.options, :row_scaling, true)
+        rsv = ones(length(kept))              # row equilibration factors (parameter rows reuse them)
         for (ri, r) in enumerate(kept)
+            # power-of-two row equilibration (an exactly equivalent equation)
+            rs = 1.0
+            if rowscale
+                mx = 0.0
+                for k in nzrange(Mt, r)
+                    mx = max(mx, abs(nonzeros(Mt)[k]))
+                end
+                mx > 0 && (rs = exp2(-round(log2(mx))))
+            end
+            rsv[ri] = rs
             for k in nzrange(Mt, r)
-                col = rowvals(Mt)[k]; v = nonzeros(Mt)[k]
+                col = rowvals(Mt)[k]; v = rs * nonzeros(Mt)[k]
                 iszero(v) && continue
                 if col == nv + 1
                     consts[ri] = v
@@ -228,7 +239,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
             ci = MOI.add_constraint(JuMP.backend(model), f, MOI.Zeros(length(kept)))
             cref = JuMP.ConstraintRef(model, ci, JuMP.VectorShape())
         end
-        Apar === nothing || _record_param_rows!(model, elim, c, Apar, rowid, kept, zidx, cref)
+        Apar === nothing || _record_param_rows!(model, elim, c, Apar, rowid, kept, zidx, cref, rsv)
         push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref))
     end
     return z, Hf, lowered, (time_ns() - t0) / 1e9
@@ -242,7 +253,6 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
         grams, bsizes, paircache, w) where {B}
     basis = blk.basis
     U = blk.U
-    k = size(U, 2)
     # ordered pairs (a, b) whose product (times a localiser term) is a representative
     pairs = get!(paircache, (basis, g)) do
         bset = Dict(m => i for (i, m) in enumerate(basis))
@@ -260,6 +270,7 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
         end
         out
     end
+    k = size(U, 2) ÷ blk.ncomp          # H is k×k, shared by the ncomp components U_i = U[:, (i-1)k+1 : ik]
     Ut = sparse(transpose(U))          # columns of Ut = rows of U
     rowsU = [(rowvals(Ut)[nzrange(Ut, a)], nonzeros(Ut)[nzrange(Ut, a)]) for a in 1:size(U, 1)]
     f = blk.hermitian ? 2.0 : 1.0
@@ -288,7 +299,10 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
         ia, va = rowsU[a]; ib, vb = rowsU[b]
         (isempty(ia) || isempty(ib)) && continue
         r = rowof(prod)
-        for (p, up) in zip(ia, va), (q, uq) in zip(ib, vb)
+        for (pp, up) in zip(ia, va), (qq, uq) in zip(ib, vb)
+            cp, p = divrem(pp - 1, k); cq, q = divrem(qq - 1, k)
+            cp == cq || continue
+            p += 1; q += 1
             wv = up * conj(uq) * (f * gc)
             if abs(real(wv)) > 1e-15
                 key = (r, posof(xvar(p, q)))

@@ -19,7 +19,8 @@ function write_summary(; dir = joinpath(@__DIR__, "results"))
     order = Tuple{String,String}[]
     for r in rows
         lab = ismissing(r.label) ? r.problem : r.label
-        latest[(lab, r.method, r.params)] = r
+        meth = r.method == "auxfn" ? "aux" : r.method   # guard-killed rows carry the CLI method name
+        latest[(lab, meth, r.params)] = r
         (lab, r.params) in order || push!(order, (lab, r.params))
     end
     io = IOBuffer()

@@ -37,7 +37,9 @@ end
 function run_pass!(p::CheckSymmetry, ir::ProblemIR)
     @_timed_pass ir passname(p) begin
         for (gi, g) in enumerate(ir.symmetries), c in ir.conditions
-            _columns_invariant(g, c) ||
+            # conditions built on orbit representatives were checked at build time
+            # (equivariant dynamics, invariant known data); their rows are not whole orbits
+            get(c.info, :orbit_rows, false) === true || _columns_invariant(g, c) ||
                 throw(ArgumentError("declared symmetry #$gi is not a symmetry of condition $(c.name): " *
                                     "check equivariance of the dynamics and invariance of the known data"))
             for q in vcat(c.localisers, c.equalities)
@@ -110,7 +112,7 @@ function run_pass!(p::SignBlocks, ir::ProblemIR{T,B}) where {T,B}
             pos = Dict(v => i for (i, v) in enumerate(vs))
             nw = max(1, cld(length(vs), 64))
             gens = Set{Vector{UInt64}}()
-            for m in support(c)
+            for m in full_support(c)
                 push!(gens, _parity(m, pos, nw))
             end
             for q in vcat(c.localisers, c.equalities), (m, _) in q

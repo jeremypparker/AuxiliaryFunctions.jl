@@ -26,6 +26,7 @@ Base.@kwdef struct Scaling <: AbstractPass
     maxlog2::Int = 8
     spread::Int = 0              # no state scale more than 2^spread below the largest (0: uniform)
     maxwork::Float64 = 3e8       # flop budget for the simulation
+    minlog2_gram::Int = -24      # lower clamp for `:gram` scales (see gram_scaling.jl)
 end
 
 "Float64 right-hand side closure for a dynamics object."
@@ -104,6 +105,13 @@ end
 
 function _auto_scales(ir::ProblemIR, p::Scaling)
     u = zeros(Int, ir.nvars)
+    # the time variable: scale its interval into [-1, 1] (monomials tᵏ stay O(1); the
+    # time-dependent barrier at degree ≥ 16 stalls otherwise)
+    iv = get(ir.options, :interval, nothing)
+    if ir.tvar > 0 && iv !== nothing
+        tm = max(abs(Float64(iv[1])), abs(Float64(iv[2])))
+        tm > 0 && (u[ir.tvar] = clamp(ceil(Int, log2(tm) - 1e-9), p.minlog2, p.maxlog2))
+    end
     dyn = get(ir.options, :dynamics, nothing)
     dyn === nothing && return u
     rms = simulate_rms(dyn; maxwork = p.maxwork)
@@ -166,7 +174,7 @@ function run_pass!(p::Scaling, ir::ProblemIR{T,B}) where {T,B}
         if p.scales === nothing
             ("off", (;))
         else
-            u = p.scales === :auto ? _auto_scales(ir, p) : collect(Int, p.scales)
+            u = p.scales === :auto ? _auto_scales(ir, p) : p.scales === :gram ? _gram_scales(ir, p) : collect(Int, p.scales)
             length(u) == ir.nvars || throw(ArgumentError("Scaling: need $(ir.nvars) log2 scales"))
             if all(iszero, u)
                 ir.options[:scales] = u

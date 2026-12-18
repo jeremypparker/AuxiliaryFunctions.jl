@@ -341,6 +341,11 @@ function run_pass!(p::ForcedZeros, ir::ProblemIR{T,B}) where {T,B}
             accepted = Vector{QExt}[]
             for c in ir.conditions
                 (c.sense == :ge && !isempty(c.blocks)) || continue
+                # orbit-representative rows hold one coefficient per orbit: the columns cannot be
+                # evaluated at a point, and the averaged lowering has no face-block counterpart
+                get(c.info, :orbit_rows, false) && throw(ArgumentError(
+                    "ForcedZeros: condition $(c.name) uses orbit-representative rows (a non-diagonal symmetry is " *
+                    "declared); forced zeros are not yet supported there. Drop the symmetry or the forced-zero hints."))
                 any(b -> b.U !== nothing, c.blocks) && continue           # symmetry-adapted: not supported
                 ys = Vector{Vector{QExt}}()
                 for x in cands
@@ -413,6 +418,10 @@ the evaluation-functional dependencies are removed by the exact row check.
 function _lower_face_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, grams, bsizes, w, tpos) where {B}
     F = blk.F
     k = size(F, 1)
+    if k == 0                       # the face is {0}: the block contributes nothing
+        push!(grams, Matrix{JuMP.VariableRef}(undef, 0, 0)); push!(bsizes, 0)
+        return
+    end
     X = _psd_block(model, k)
     push!(grams, X); push!(bsizes, k)
     TB = Rational{BigInt}

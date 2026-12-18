@@ -114,14 +114,32 @@ function _adapt_block(blk::GramBlock{B}, gens, rng) where {B}
     return out
 end
 
+"Isotypic (Wedderburn) blocks for a general signed-permutation group."
+function _adapt_block_general(blk::GramBlock{B}, G::SymGroup, rng) where {B}
+    closed = Set(blk.basis)
+    w = GroupWork()
+    for m in blk.basis, k in eachindex(G.perms)
+        push!(closed, act_ps(G.perms[k], G.lifts[k], m, w)[2])
+    end
+    basis = sort!(collect(closed))
+    out = GramBlock{B}[]
+    for ib in isotypic_blocks(G, basis; rng = rng)
+        size(ib.U, 2) == 0 && continue
+        U = sparse(ib.U)
+        droptol!(U, 1e-13)
+        push!(out, GramBlock{B}(blk.localiser, basis, U, ib.hermitian, ib.d))
+    end
+    return out
+end
+
 function run_pass!(p::SymmetryBlocks, ir::ProblemIR{T,B}) where {T,B}
     @_timed_pass ir passname(p) begin
         gens = ir.symmetries
         if isempty(gens) || all(is_diagonal, gens)
             ("skipped (no permutation symmetry declared)", (;))
-        elseif !all(commute(g, h, ir.nvars) for g in gens, h in gens)
-            ("skipped (declared group is not abelian)", (;))
         else
+            abelian = all(commute(g, h, ir.nvars) for g in gens, h in gens)
+            G = nothing
             rng = MersenneTwister(p.seed)
             before = Int[]; after = Int[]
             for c in ir.conditions
@@ -129,8 +147,16 @@ function run_pass!(p::SymmetryBlocks, ir::ProblemIR{T,B}) where {T,B}
                 isempty(c.blocks) && isempty(c.eqmults) && continue
                 append!(before, blocksize(b) for b in c.blocks)
                 nb = GramBlock{B}[]
-                for blk in c.blocks
-                    append!(nb, _adapt_block(blk, gens, rng))
+                if abelian
+                    for blk in c.blocks
+                        append!(nb, _adapt_block(blk, gens, rng))
+                    end
+                else
+                    G = get(c.info, :orbit_group, nothing)
+                    G === nothing && (G = SymGroup(gens; nvars = ir.nvars))
+                    for blk in c.blocks
+                        append!(nb, _adapt_block_general(blk, G, rng))
+                    end
                 end
                 c.blocks = nb
                 # close equality-multiplier bases under the group (lowering uses orbit sums)
@@ -138,7 +164,7 @@ function run_pass!(p::SymmetryBlocks, ir::ProblemIR{T,B}) where {T,B}
                 c.info[:orbit_gens] = gens
                 append!(after, (b.hermitian ? 2 : 1) * blocksize(b) for b in nb)
             end
-            ("$(summarize_blocks(before)) → $(summarize_blocks(after)) (real sizes), rows on orbit representatives",
+            ("$(summarize_blocks(before)) → $(summarize_blocks(after)) (real sizes$(abelian ? "" : ", non-abelian isotypic")), rows on orbit representatives",
                 (; before, after))
         end
     end

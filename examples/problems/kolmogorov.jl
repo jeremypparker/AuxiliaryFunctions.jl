@@ -3,6 +3,27 @@
 include(joinpath(@__DIR__, "common.jl"))
 
 """
+Translation by a quarter period in direction `dir` (1 = x, 2 = y): a_k → i^{k_dir} a_k, a signed
+permutation of z = [Re a; Im a] (multiplication by i maps (re, im) to (−im, re)). Together with
+complex conjugation it generates a non-abelian (dihedral-type) group.
+"""
+function quarter_shift(half, dir, name)
+    m = length(half); n = 2m
+    perm = collect(1:n); sign = ones(Int, n)
+    for (j, k) in enumerate(half)
+        r = mod(k[dir], 4)
+        if r == 1          # (re, im) ↦ (−im, re)
+            perm[j] = j + m; sign[j] = -1; perm[j+m] = j; sign[j+m] = 1
+        elseif r == 2
+            sign[j] = -1; sign[j+m] = -1
+        elseif r == 3      # (re, im) ↦ (im, −re)
+            perm[j] = j + m; sign[j] = 1; perm[j+m] = j; sign[j+m] = -1
+        end
+    end
+    return (name = name, perm = perm, sign = sign)
+end
+
+"""
     kolmogorov(; kx = 1, ky = 4, degree = 2, ν = 1//30, forcing = -2)
 
 Vorticity Fourier–Galerkin truncation on the box |k_x| ≤ kx, |k_y| ≤ ky (ky ≥ 4) of a
@@ -46,6 +67,8 @@ function kolmogorov(; kx = 1, ky = 4, degree = 2, ν = 1 // 30, forcing = -2)
         (name = "complex conjugation (y→−y reflection composed with rotation)", perm = collect(1:n), sign = [ones(Int, m); -ones(Int, m)]),
         (name = "x-shift by π: a_k → (−1)^{k_x} a_k", perm = collect(1:n), sign = repeat([iseven(k[1]) ? 1 : -1 for k in half], 2)),
         (name = "y-shift by π: a_k → (−1)^{k_y} a_k", perm = collect(1:n), sign = repeat([iseven(k[2]) ? 1 : -1 for k in half], 2)),
+        quarter_shift(half, 1, "x-shift by π/2: a_k → i^{k_x} a_k"),
+        quarter_shift(half, 2, "y-shift by π/2: a_k → i^{k_y} a_k (the forcing has period π/2 in y)"),
     ]
     known = Dict((1, 4) => 0.10345870526, (4, 4) => 0.06705617216, (5, 5) => 0.0591600050)
     ref = Any[(value = Float64(Dlam), kind = :estimate, source = "laminar dissipation D_lam = 2F²/(ν·16²) (upper end; bound must be ≤)")]

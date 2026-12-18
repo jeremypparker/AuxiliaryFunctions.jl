@@ -177,7 +177,7 @@ function gram_bases(c::ConditionIR{T,B}) where {T,B}
         # a user degree cap D (condition!(…; degree = D)) restricts σ to degree ≤ D: rows above D are
         # then unreachable, i.e. exact linear constraints for Cancellation (a modelling choice, not a pass)
         c.degree > 0 && (S = filter(α -> degree(α) <= c.degree, S))
-        basis, Sreach = newton_basis(M, S)
+        basis, Sreach = is_orbit_rows(c) ? orbit_newton_basis(orbit_group(c), S) : newton_basis(M, S)
         blocks = isempty(basis) ? GramBlock{B}[] : [GramBlock{B}(0, basis)]
         bset = Set(basis)
         return blocks, Vector{M}[], α -> _reachable(α, bset)

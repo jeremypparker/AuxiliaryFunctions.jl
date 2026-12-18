@@ -198,8 +198,13 @@ end
 
 "Hooks run by `compile!` after lowering."
 function post_lower!(m, ir, lowered)
-    apply_param_faces!(m, ir)
+    # user PSD faces act on user variables: applied once, kept across re-lowering (`relower!`)
+    if !get(ir.options, :param_faces_applied, false)
+        apply_param_faces!(m, ir)
+        ir.options[:param_faces_applied] = true
+    end
     p = aux(m)
+    plc = ir.options[:post_lower_constraints] = Any[]     # deleted by `unlower!`
     t = margin_variable(p)
     if t !== nothing && get(p.options, :margin_normalize, false)
         tr_ = JuMP.AffExpr(0.0)
@@ -213,7 +218,7 @@ function post_lower!(m, ir, lowered)
                 end
             end
         end
-        n > 0 && JuMP.@constraint(m, tr_ + n * t == n)
+        n > 0 && push!(plc, JuMP.@constraint(m, tr_ + n * t == n))
     end
     return
 end
@@ -291,7 +296,7 @@ function _bilinear_elimination!(model, ir::ProblemIR{T}) where {T}
         end
         # the coupling is now carried by the row coefficients
         for con in c.cons
-            con === nothing || JuMP.delete(model, con)
+            (con === nothing || !JuMP.is_valid(model, con)) || JuMP.delete(model, con)   # re-lowering: already gone
         end
         aux(model).options[Symbol(:eliminated_, ci)] = true
     end
@@ -325,7 +330,8 @@ function _param_split(E::BilinearElimination{T}, c::ConditionIR) where {T}
     return dropzeros!(Aeff), (base = Ab, pars = pars)
 end
 
-function _record_param_rows!(model, E::BilinearElimination, c::ConditionIR, Apar, rowid, kept, zidx, cref)
+function _record_param_rows!(model, E::BilinearElimination, c::ConditionIR, Apar, rowid, kept, zidx, cref,
+        rowscale::AbstractVector{Float64} = ones(length(kept)))
     cref === nothing && return
     keptpos = Dict(r => i for (i, r) in enumerate(kept))
     pos(r) = (m = c.monos[r]; ri = get(rowid, m, 0); ri == 0 ? 0 : get(keptpos, ri, 0))
@@ -342,7 +348,7 @@ function _record_param_rows!(model, E::BilinearElimination, c::ConditionIR, Apar
         for k in nzrange(B, j)
             r = rowvals(B)[k]; o = pos(r)
             o == 0 && continue
-            rowsj[o] = (Float64(nonzeros(B)[k]), Tuple{Int,Float64}[])
+            rowsj[o] = (rowscale[o] * Float64(nonzeros(B)[k]), Tuple{Int,Float64}[])
         end
         for (ci, P) in Apar.pars, k in nzrange(P, j)
             r = rowvals(P)[k]; o = pos(r)
@@ -351,7 +357,7 @@ function _record_param_rows!(model, E::BilinearElimination, c::ConditionIR, Apar
                 continue
             end
             b, l = get(rowsj, o, (0.0, Tuple{Int,Float64}[]))
-            push!(l, (ci, Float64(nonzeros(P)[k])))
+            push!(l, (ci, rowscale[o] * Float64(nonzeros(P)[k])))   # lowered rows are equilibrated
             rowsj[o] = (b, l)
         end
         entries[j] = rowsj

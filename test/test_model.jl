@@ -60,7 +60,7 @@ end
     ir = AF.build_ir(AF.aux(m), Rational{Int}, AF.PackedMono{16})
     run_pass!(Cancellation(), ir)
     # 10 V coefficients + B; cubic rows force V₂ ∈ span{x², y²+z²}: 4 constraints; the constant is free
-    @test AF.nreduced(ir) == 11 - 4               # the V constant stays as a (harmless) free direction
+    @test AF.nreduced(ir) == 11 - 5               # the unused V constant is fixed to 0 as well
 end
 
 @testset "IR: symmetry reduction" begin

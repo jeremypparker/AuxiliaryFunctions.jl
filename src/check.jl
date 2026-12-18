@@ -94,6 +94,11 @@ function check_certificate(m; prec::Int = 256)
                 push!(notes, "condition $(c.name): equality multipliers / adapted blocks not checked")
                 continue
             end
+            if get(c.info, :orbit_rows, false)
+                # rows are orbit representatives and σ is matched as an orbit average
+                push!(notes, "condition $(c.name): orbit-representative rows not checked")
+                continue
+            end
             B_ = typeof(c.monos).parameters[1]
             res = Dict{eltype(c.monos),BigFloat}()
             sc = get(c.info, :scaled, false) && u !== nothing
@@ -117,7 +122,7 @@ function check_certificate(m; prec::Int = 256)
             for (bi, blk) in enumerate(c.blocks)
                 X = _bfmat(cp.conditions[ci].grams[bi])
                 X = X + tval * I
-                push!(lams, eigmin(Symmetric(Float64.(X))))
+                push!(lams, isempty(X) ? Inf : eigmin(Symmetric(Float64.(X))))
                 g = blk.localiser == 0 ? nothing : convert_poly(SPoly{BigFloat,_B(eltype(c.monos))}, c.localisers[blk.localiser])
                 if blk.F === nothing
                     bas = [SPoly{BigFloat,_B(eltype(c.monos))}(mm, one(BigFloat)) for mm in blk.basis]
