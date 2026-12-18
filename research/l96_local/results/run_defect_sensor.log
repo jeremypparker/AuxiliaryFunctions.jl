@@ -11,3 +11,5 @@
 | g quad, bulk quad w=1, head lin on 5, cap | 1024 | 13775.48740 | replay failed | 13.4526 |  |  |  | 9+3+3+92+13+13+13 | 154.33 |
 | g quad, bulk quad w=1, head quad on 5, cap | 1024 | 13766.55364 | 13780.27373 | 13.4439 | 13.0334 |  |  | 9+3+3+92+13+13+13 | 160.42 |
 | g quad, bulk quad w=1, head lin on 5, no cap | 100000 | 1272056.06190 | 1272183.14657 | 12.7206 | 12.6821 |  |  | 9+3+3+23+10+10 | 0.62 |
+| g quad, bulk quad w=1, head lin on 5, cap | 100000 | 49206.87952 | replay failed | 0.4921 |  |  |  | 9+3+3+92+13+13+13 | 243.46 |
+| g quad, bulk quad w=1, head quad on 5, cap | 100000 | 76090.26688 | replay failed | 0.7609 |  |  |  | 9+3+3+92+13+13+13 | 308.63 |

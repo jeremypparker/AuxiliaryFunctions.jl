@@ -5,7 +5,7 @@
 # substitution, so it preserves SOS, and L_f commutes with it by the chain rule; hence every window
 # identity transfers to every ring length n ≥ 4. The functions below check that claim explicitly.
 
-isdefined(Main, :PROBLEM_FORMAT) || include(joinpath(@__DIR__, "..", "..", "examples", "problems", "lorenz96.jl"))
+(@isdefined(PROBLEM_FORMAT) && @isdefined(lorenz96)) || include(joinpath(@__DIR__, "..", "..", "examples", "problems", "lorenz96.jl"))
 isdefined(@__MODULE__, :LS) || include(joinpath(@__DIR__, "models.jl"))
 using Random
 
