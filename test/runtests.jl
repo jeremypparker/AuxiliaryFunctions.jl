@@ -20,6 +20,7 @@ end
                 (endswith(f, ".jl") && f != "common.jl") || continue
                 include_isolated(joinpath(@__DIR__, "e2e", f))
             end
+            include_isolated(joinpath(@__DIR__, "test_l96_local.jl"))   # research/l96_local (Mosek)
         end
     end
 end

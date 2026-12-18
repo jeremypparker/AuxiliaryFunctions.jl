@@ -1,0 +1,8 @@
+RESULT obs=diffsq degree=4 n=6 bound=38.33631579438633 status=OPTIMAL seconds=49.71 peak_gb=1.0 max_block=10
+RESULT obs=diffsq degree=4 n=8 bound=39.241368607020995 status=OPTIMAL seconds=0.03 peak_gb=1.0 max_block=12
+RESULT obs=diffsq degree=4 n=12 bound=41.36365844881966 status=OPTIMAL seconds=0.21 peak_gb=1.0 max_block=16
+RESULT obs=diffsq degree=4 n=16 bound=44.894136219511616 status=OPTIMAL seconds=0.23 peak_gb=1.0 max_block=20
+RESULT obs=diffsq degree=4 n=24 bound=43.28599695590206 status=OPTIMAL seconds=1.59 peak_gb=1.05 max_block=28
+RESULT obs=diffsq degree=4 n=32 bound=44.894476129049536 status=OPTIMAL seconds=6.98 peak_gb=1.42 max_block=36
+RESULT obs=diffsq degree=4 n=48 bound=44.896615075103234 status=OPTIMAL seconds=81.12 peak_gb=5.03 max_block=52
+n=48 quartic: killed by me at 8.3 GB working set (> 7 GB budget) during build
