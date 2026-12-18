@@ -93,6 +93,51 @@ end
 
 compiled(m) = aux(m).compiled
 
+# ------------------------------------------------------------------ parametric conditions
+
+function _condition_index(m, name::AbstractString)
+    i = findfirst(c -> c.name == name, aux(m).conditions)
+    i === nothing && throw(ArgumentError("no condition named $(repr(name))"))
+    return i
+end
+
+function _condition_index(m, r::AuxConditionRef)
+    r.model === m || throw(ArgumentError("condition belongs to a different model"))
+    return r.index
+end
+
+function _condition_parameter_ref(m, i)
+    c = aux(m).conditions[i]
+    c.parametric === nothing && throw(ArgumentError("condition $(repr(c.name)) is not parametric"))
+    return c.theta
+end
+
+"Current parameter θ of a parametric condition (by name or `AuxConditionRef`)."
+condition_parameter(m, c) = _condition_parameter_ref(m, _condition_index(m, c))[]
+
+"""
+    set_condition_parameter!(m, c, θ)
+
+Set θ of the parametric condition `c` (name or `AuxConditionRef`; see `condition!`).
+Before compilation this stores θ. After compilation it also updates the affected
+coefficient-matching rows in place. The current parameter survives re-lowering.
+"""
+function set_condition_parameter!(m, c, θ::Real)
+    i = _condition_index(m, c)
+    current = _condition_parameter_ref(m, i)
+    θf = Float64(θ)
+    isfinite(θf) || throw(ArgumentError("condition parameter must be finite in Float64"))
+    θq = exact(θ)
+    current[] == θq && return
+    cp = compiled(m)
+    if cp !== nothing
+        lc = cp.conditions[i]
+        lc.param === nothing || _apply_param!(m, lc.constraint, lc.param, θf)
+    end
+    current[] = θq
+    return
+end
+
 # ------------------------------------------------------------------ results
 
 """

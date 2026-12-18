@@ -101,6 +101,8 @@ function rescale!(ir::ProblemIR{T}, u::Vector{Int}) where {T}
     for c in ir.conditions
         d = [_pow2(T, sum(e * u[i] for (i, e) in exponents(m); init = 0)) for m in c.monos]
         c.A = sparse(Diagonal(d)) * c.A
+        slope = param_matrix(c)
+        slope === nothing || (c.info[:param_A] = sparse(Diagonal(d)) * slope)
         c.localisers = [_scale_poly(g, u) for g in c.localisers]
         c.equalities = [_scale_poly(h, u) for h in c.equalities]
         # forced-zero face bases (ForcedZeros): F·m(x) with x = 2^u y is F·D·m(y), D = diag(2^{u·β})

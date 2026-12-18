@@ -404,18 +404,20 @@ end
 
 "Does every column of A vanish exactly at y?"
 function _is_forced_zero(c::ConditionIR{T,B}, y::Vector{QExt}) where {T,B}
-    A = c.A
     vals = Vector{Union{Nothing,QExt}}(nothing, length(c.monos))
-    rv = rowvals(A); nzv = nonzeros(A)
-    for j in 1:size(A, 2)
-        acc = QExt(0)
-        for k in nzrange(A, j)
-            r = rv[k]
-            v = vals[r]
-            v === nothing && (v = vals[r] = evalmono(c.monos[r], y))
-            acc += QExt(Rational{BigInt}(nzv[k])) * v
+    for A in (c.A, param_matrix(c))
+        A === nothing && continue
+        rv = rowvals(A); nzv = nonzeros(A)
+        for j in 1:size(A, 2)
+            acc = QExt(0)
+            for k in nzrange(A, j)
+                r = rv[k]
+                v = vals[r]
+                v === nothing && (v = vals[r] = evalmono(c.monos[r], y))
+                acc += QExt(Rational{BigInt}(nzv[k])) * v
+            end
+            iszero(acc) || return false
         end
-        iszero(acc) || return false
     end
     return true
 end

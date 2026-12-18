@@ -159,3 +159,133 @@ end
     @test r.feasible && -1.000001 <= r.bound <= -0.999
     @test all(x -> x.max_residual < 1e-7, certificate_check(r.model))
 end
+
+# ------------------------------------------------------------------ parametric conditions (compile once, rescale rows)
+"Damped oscillator; metric V ⪰ |x|², decay −Lie(V) − θV ≥ 0 (parametric in θ), min cap B."
+function decay_model(θ; parametric::Bool)
+    m = AuxModel(Mosek.Optimizer)
+    JuMP.set_silent(m)
+    x = state!(m, PolyDynamics(2) do y
+        [y[2], -y[1] - y[2] / 2]
+    end)
+    set_passes!(m, AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(), Cancellation(), GramBasis(),
+                                SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, 2))])
+    V = auxfunction!(m, :V, Poly(x; deg = 2:2))
+    @variable(m, B)
+    r2 = x[1]^2 + x[2]^2
+    condition!(m, V - r2 >= 0; name = "metric")
+    condition!(m, B * r2 - V >= 0; name = "cap")
+    if parametric
+        c = condition!(m, -Lie(V) >= 0; name = "decay", parametric = -V, parameter = θ)
+    else
+        c = condition!(m, -Lie(V) - AF.exact(θ) * V >= 0; name = "decay")
+    end
+    @objective(m, Min, B)
+    return m, B, c
+end
+
+@testset "parametric condition: in-place parameter update" begin
+    θs = (0.25, 0.375, 0.125, 0.4375)
+    m, B, c = decay_model(θs[1]; parametric = true)
+    for (i, θ) in enumerate(θs)
+        if i > 1
+            set_condition_parameter!(m, c, θ)
+        end
+        @test condition_parameter(m, "decay") == AF.exact(θ)
+        optimize!(m)
+        @test termination_status(m) == MOI.OPTIMAL
+        m2, B2, _ = decay_model(θ; parametric = false)
+        optimize!(m2)
+        @test isapprox(value(B), value(B2); rtol = 1e-6)
+        @test all(ch -> ch.max_residual < 1e-7, certificate_check(m))
+        @test stats(m).n_rows == stats(m2).n_rows
+    end
+    # an infeasible θ (decay faster than the slowest mode, rate 1/4 per unit amplitude: θ > 1/2) and back
+    set_condition_parameter!(m, "decay", 0.75)
+    optimize!(m)
+    @test termination_status(m) != MOI.OPTIMAL
+    set_condition_parameter!(m, "decay", 0.25)
+    optimize!(m)
+    m2, B2, _ = decay_model(0.25; parametric = false)
+    optimize!(m2)
+    @test isapprox(value(B), value(B2); rtol = 1e-6)
+    # before compilation the parameter is just stored
+    m3, _, _ = decay_model(0.25; parametric = true)
+    set_condition_parameter!(m3, "decay", 0.5)
+    @test condition_parameter(m3, "decay") == 1 // 2
+    @test_throws ArgumentError set_condition_parameter!(m3, "metric", 0.5)
+end
+
+@testset "parametric shifted workspace keeps the current parameter when re-lowered" begin
+    ws = shifted_workspace(lin_setup(2); optimizer = Mosek.Optimizer, cap = 10, parametric = true)
+    m = ws.model
+    shifted_feasibility!(ws, -1.5)
+    old = compiled(m).conditions[3].constraint
+    AF.relower!(m, ones(Int, compiled(m).ir.nvars))
+    @test !is_valid(m, old)
+    @test condition_parameter(m, "shifted") == -3//2
+    optimize!(m)
+    @test value(ws.s) ≈ -1 atol = 1e-6
+    for β in (0, -0.75, -1.5)
+        r = shifted_resolve!(m, β)
+        ref = shifted_feasibility(lin_setup(2), β; optimizer = Mosek.Optimizer, cap = 10)
+        @test r.solved && ref.solved
+        @test r.margin ≈ ref.margin atol = 1e-6
+        @test all(c -> c.max_residual < 1e-7, certificate_check(m))
+    end
+end
+
+@testset "parametric only rows and constants can cross zero" begin
+    m = AuxModel(Mosek.Optimizer)
+    JuMP.set_silent(m)
+    @variable(m, a)
+    @variable(m, b)
+    fixed = condition!(m, a - 4 == 0)
+    moving = condition!(m, a - b - 3 == 0; parametric = b - 2)
+    @objective(m, Min, b)
+    c = compile!(m)
+    for (θ, expected) in ((0, 1.0), (1//2, 0.0), (2, 3.0))
+        set_condition_parameter!(m, moving, θ)
+        optimize!(m)
+        @test termination_status(m) == MOI.OPTIMAL
+        @test compiled(m) === c
+        @test value(b) ≈ expected atol = 1e-7
+        @test dropped_rows_ok(m)
+    end
+    set_condition_parameter!(m, moving, 1)
+    optimize!(m)
+    @test termination_status(m) == MOI.INFEASIBLE
+    @test_throws ArgumentError set_condition_parameter!(m, fixed, 0)
+    @test_throws ArgumentError set_condition_parameter!(m, moving, Inf)
+end
+
+@testset "shifted spectrum: cached bisection equals uncached" begin
+    for (k, val) in ((1, 1.0), (2, -1.0))
+        rc = shifted_spectrum_bound(lin_setup(k); optimizer = Mosek.Optimizer, lo = -5.0, hi = 5.0, atol = 1e-4, cache = true)
+        ru = shifted_spectrum_bound(lin_setup(k); optimizer = Mosek.Optimizer, lo = -5.0, hi = 5.0, atol = 1e-4, cache = false)
+        @test rc.feasible && ru.feasible
+        @test abs(rc.bound - ru.bound) <= 1e-5
+        @test val - 1e-6 <= rc.bound <= val + 2e-4
+        @test count(h -> h.cached, rc.history) >= 1
+        @test count(h -> h.cached, ru.history) == length(ru.history) - 1
+        @test all(c -> c.max_residual < 1e-6, certificate_check(rc.model))
+    end
+    # nonlinear Hamiltonian on an energy surface (ideal reduction, Putinar bases, cancellation)
+    H = m -> begin
+        q1, q2, p1, p2 = [AF.AuxVar(i, "") for i in 1:4]
+        (p1^2 + p2^2) / 2 + q1^2 / 2 + q2^2 + q1^2 * q2^2 + q1^3 / 3 + (q1^4 + q2^4) / 20
+    end
+    setup = m -> begin
+        x = state!(m, ham2_dyn())
+        set_passes!(m, AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(), Cancellation(), GramBasis(),
+                                    SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, 8))])
+        w = fibre!(m, Tangent(x))
+        (w = w, U = Poly(x; deg = 0:2) ⊗ Homogeneous(w, 2), on = BasicSet(; eqs = [H(m) - 1]), xdegree = 6)
+    end
+    rc = shifted_spectrum_bound(setup; optimizer = Mosek.Optimizer, lo = 0.0, hi = 4.0, atol = 1e-3, rtol = 1e-2, cache = true)
+    ru = shifted_spectrum_bound(setup; optimizer = Mosek.Optimizer, lo = 0.0, hi = 4.0, atol = 1e-3, rtol = 1e-2, cache = false)
+    @test rc.feasible && ru.feasible
+    @test abs(rc.bound - ru.bound) <= 1e-4
+    @test count(h -> h.cached, rc.history) >= 1
+    @test all(c -> c.max_residual < 1e-4, certificate_check(rc.model))
+end

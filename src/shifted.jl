@@ -244,7 +244,7 @@ _dyadic(x::Real, bits::Int = 20) = round(x * 2.0^bits) / 2.0^bits
 """
     shifted_spectrum_bound(setup; optimizer, lo, hi, cap = 100, atol = 1e-4, rtol = 1e-3,
                            margin_tol = 1e-7, maxiter = 40, configure = m -> nothing,
-                           verbose = false, smax = 1.0) -> NamedTuple
+                           verbose = false, smax = 1.0, cache = true) -> NamedTuple
 
 Upper bound on the growth rate of a linear fibre by bisection on β (see the file
 header). `setup(m)` declares the states, the (linear) fibre and any passes on the
@@ -256,13 +256,18 @@ higher degree, e.g. a quartic energy, act), `metric_xdegree` and `metric_on` (de
 and set for the metric and cap conditions; default the same as the shifted one;
 for a constant metric use 0 and `FreeSet()`). `configure(m)` sets solver attributes. `smax` caps the margin (`nothing`: uncapped).
 
+With `cache = true` the workspace updates the coefficient-matching rows of
+−Lie(U) − s|w|² + β·(2U) ≥ 0 directly. With `cache = false` the workspace
+uses a separate β-link constraint. Both compile once and `history.cached`
+marks probes that reuse the workspace.
+
 Returns `(bound, feasible, beta, margin, model, lo, hi, history)`: `bound` is
 β − s/(2C) (or β with a cap weight) for the last feasible β, `model` its solved
 model (for `certificate_check`, `value`).
 """
 function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, cap::Real = 100,
         atol::Real = 1e-4, rtol::Real = 1e-3, margin_tol::Real = 1e-7, maxiter::Int = 40,
-        configure = m -> nothing, verbose::Bool = false, smax = 1.0)
+        configure = m -> nothing, verbose::Bool = false, smax = 1.0, cache::Bool = true)
     lo, hi = Float64(lo), Float64(hi)
     history = NamedTuple[]
     best = nothing
@@ -278,12 +283,15 @@ function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, 
         β = _dyadic((a + hi) / 2)
         (β <= a || β >= hi) && (β = (a + hi) / 2)
         t0 = time()
-        workspace === nothing && (workspace = shifted_workspace(setup; optimizer, cap, configure, smax))
+        cached = workspace !== nothing
+        if !cached
+            workspace = shifted_workspace(setup; optimizer, cap, configure, smax, parametric = cache, beta = β)
+        end
         res = shifted_feasibility!(workspace, β)
         last = res
         dt = time() - t0
-        push!(history, (beta = β, status = res.status, margin = res.margin, seconds = dt))
-        verbose && @info "shifted bisection" it β res.status res.margin dt
+        push!(history, (beta = β, status = res.status, margin = res.margin, seconds = dt, cached = cached))
+        verbose && @info "shifted bisection" it β res.status res.margin dt cached
         if !res.solved && res.infeasible_ok
             # stalled, but primal and dual agree on a clearly negative margin: β is infeasible
             lo = min(max(lo, β), hi)
@@ -366,19 +374,20 @@ function _solved_enough(m)
 end
 
 """
-    shifted_feasibility(setup, β; optimizer, cap = 100, configure) -> NamedTuple
+    shifted_feasibility(setup, β; optimizer, cap = 100, configure, parametric = false) -> NamedTuple
 
 One feasibility SDP of the shifted-spectrum bisection: maximise the margin s
-(see `shifted_spectrum_bound`). Returns `(solved, status, margin, model, newton)`.
+(see `shifted_spectrum_bound`). Returns `(solved, status, margin, model, newton, infeasible_ok)`.
+With `parametric = true` the same model can be updated and solved with `shifted_resolve!`.
 """
 function shifted_feasibility(setup::Function, β::Real; optimizer, cap::Real = 100, configure = m -> nothing,
-        smax = 1.0)
-    m, s, _, _, newton = _shifted_model(setup, β; optimizer, cap, configure, smax)
+        smax = 1.0, parametric::Bool = false)
+    m, s, _, _, newton = _shifted_model(setup, β; optimizer, cap, configure, smax, parametric)
     JuMP.optimize!(m)
     return _shifted_result(m, s, newton)
 end
 
-function _shifted_model(setup, β; optimizer, cap, configure, smax)
+function _shifted_model(setup, β; optimizer, cap, configure, smax, parametric = false)
     m = AuxModel(optimizer)
     JuMP.set_silent(m)
     configure(m)
@@ -401,8 +410,14 @@ function _shifted_model(setup, β; optimizer, cap, configure, smax)
     capq = capw === nothing ? exact(cap) * qw : exact(cap) * (KnownPoly(capw) * qw)
     condition!(m, capq - U >= 0; on = mon, name = "cap", degree = Dm)
     product = β === nothing ? auxfunction!(m, :shift_product, spec.U) : nothing
-    shift = product === nothing ? 2 * exact(β) * U : product
-    condition!(m, shift - Lie(U) - s * qw >= 0; on = spec.on, name = "shifted", degree = D)
+    if parametric
+        c = condition!(m, -Lie(U) - s * qw >= 0; on = spec.on, name = "shifted", degree = D,
+                       parametric = 2 * U, parameter = β)
+        m.ext[:shifted_parametric] = (; c, s, newton = capw === nothing)
+    else
+        shift = product === nothing ? 2 * exact(β) * U : product
+        condition!(m, shift - Lie(U) - s * qw >= 0; on = spec.on, name = "shifted", degree = D)
+    end
     JuMP.@objective(m, Max, s)
     return m, s, U, product, capw === nothing
 end
@@ -422,19 +437,26 @@ end
 
 
 """
-    shifted_workspace(setup; optimizer, cap = 100, configure, smax = 1.0)
+    shifted_workspace(setup; optimizer, cap = 100, configure, smax = 1.0, parametric = false, beta = 0.0)
 
 Compile a shifted-spectrum SDP with an independent ansatz for 2beta*U.
 Its coefficients are linked to U by a parameterized linear equality after
 compilation. Consequently beta cannot invalidate support, presolve, or Gram
-bases, even when a coefficient crosses zero.
+bases, even when a coefficient crosses zero. With `parametric = true` build
+the direct coefficient-update workspace instead. `beta` sets the initial parameter.
 """
-function shifted_workspace(setup::Function; optimizer, cap::Real = 100, configure = m -> nothing, smax = 1.0)
-    m, s, U, product, newton = _shifted_model(setup, nothing; optimizer, cap, configure, smax)
+function shifted_workspace(setup::Function; optimizer, cap::Real = 100, configure = m -> nothing,
+        smax = 1.0, parametric::Bool = false, beta::Real = 0.0)
+    value = Float64(beta)
+    isfinite(value) || throw(ArgumentError("beta must be finite in Float64"))
+    m, s, U, product, newton = _shifted_model(setup, parametric ? beta : nothing;
+                                             optimizer, cap, configure, smax, parametric)
     cp = compile!(m)
-    u = cp.ir.functions[U.f.id].coords
-    p = cp.ir.functions[product.f.id].coords
-    _lower_shift_parameter!(m, cp, u, p, 0.0)
+    if product !== nothing
+        u = cp.ir.functions[U.f.id].coords
+        p = cp.ir.functions[product.f.id].coords
+        _lower_shift_parameter!(m, cp, u, p, value)
+    end
     return (; model = m, s, newton)
 end
 
@@ -466,17 +488,32 @@ end
 """
     shifted_feasibility!(workspace, beta)
 
-Update the parameter equality of a compiled shifted workspace and solve it.
+Update the parameter of a compiled shifted workspace and solve it.
 The returned model is the workspace model, so a later update replaces its result.
 """
 function shifted_feasibility!(ws, beta::Real)
     value = Float64(beta)
     isfinite(value) || throw(ArgumentError("beta must be finite in Float64"))
     m = ws.model
-    link = m.ext[:shifted_parameter_link]
+    link = get(m.ext, :shifted_parameter_link, nothing)
+    link === nothing && return merge(shifted_resolve!(m, beta), (; beta))
     f = _shift_parameter_function(compiled(m).z, link.base + value * link.slope)
     MOI.set(JuMP.backend(m), MOI.ConstraintFunction(), JuMP.index(link.row.constraint), f)
     m.ext[:shifted_parameter_link] = merge(link, (; beta = value))
     JuMP.optimize!(m)
     return merge(_shifted_result(m, ws.s, ws.newton), (; beta))
+end
+
+"""
+    shifted_resolve!(m, beta)
+
+Update the shifted condition of a model built with `parametric = true` and
+solve it again. The new solution replaces any result previously held by `m`.
+"""
+function shifted_resolve!(m, beta::Real)
+    data = get(m.ext, :shifted_parametric, nothing)
+    data === nothing && throw(ArgumentError("model has no parametric shifted condition"))
+    set_condition_parameter!(m, data.c, beta)
+    JuMP.optimize!(m)
+    return _shifted_result(m, data.s, data.newton)
 end

@@ -114,17 +114,24 @@ function reparametrize!(ir::ProblemIR{T}, K::SparseMatrixCSC{T,Int}) where {T}
     ir.H = dropzeros!(ir.H * K)
     for c in ir.conditions
         c.A = dropzeros!(c.A * K)
+        haskey(c.info, :param_A) && (c.info[:param_A] = dropzeros!(c.info[:param_A] * K))
     end
     return ir
 end
 
-"Rows of A that are not identically zero (the generic support), as row indices."
+"E₁'s reduced columns of a parametric condition (E₀ + θ·E₁), or `nothing`."
+param_matrix(c::ConditionIR) = get(c.info, :param_A, nothing)
+
+"Rows of A that are not identically zero (the generic support), as row indices. For a parametric
+condition this is the support for generic θ (rows of A or of the parametric part)."
 function support_rows(c::ConditionIR)
-    At = c.A
-    nz = falses(size(At, 1))
-    rv = rowvals(At)
-    for j in 1:size(At, 2), k in nzrange(At, j)
-        nz[rv[k]] = true
+    nz = falses(size(c.A, 1))
+    for At in (c.A, param_matrix(c))
+        At === nothing && continue
+        rv = rowvals(At)
+        for j in 1:size(At, 2), k in nzrange(At, j)
+            nz[rv[k]] = true
+        end
     end
     return findall(nz)
 end

@@ -37,6 +37,13 @@ function run_pass!(p::Cancellation, ir::ProblemIR{T}) where {T}
             for (ci, c) in enumerate(ir.conditions)
                 rows = linear_rows(c)
                 isempty(rows) && continue
+                slope = param_matrix(c)
+                if slope !== nothing
+                    # Only eliminate rows whose equation is independent of the parameter.
+                    varying = BitSet(rowvals(slope))
+                    filter!(r -> r ∉ varying, rows)
+                    isempty(rows) && continue
+                end
                 push!(mats, c.A); push!(rowsets, rows); push!(owners, ci)
             end
             isempty(mats) && break
@@ -65,6 +72,8 @@ function run_pass!(p::Cancellation, ir::ProblemIR{T}) where {T}
             ir.H = dropzeros!(ir.H * K)
             for (c, A) in zip(ir.conditions, newA)
                 c.A = A
+                slope = param_matrix(c)
+                slope === nothing || (c.info[:param_A] = dropzeros!(slope * K))
             end
             mats = nothing; newA = nothing
             iters = it
@@ -83,8 +92,8 @@ nothing, and a free variable in no constraint can stall interior-point solvers.
 function _drop_unused_aux!(ir::ProblemIR{T}) where {T}
     nz1 = size(ir.H, 2)
     used = falses(nz1); used[1] = true
-    for c in ir.conditions
-        A = c.A
+    for c in ir.conditions, A in (c.A, param_matrix(c))
+        A === nothing && continue
         for j in 2:nz1
             isempty(nzrange(A, j)) || (used[j] = true)
         end

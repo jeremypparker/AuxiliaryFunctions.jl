@@ -69,7 +69,8 @@ export QuadraticDynamics, PolyDynamics, SignedPerm, SignSymmetry
 export Poly, Span, Bernstein, ⊕, ⊗
 export Lie, ∂t, at
 export FreeSet, BasicSet, Ball, Interval
-export compile!, compile_ir, compiled, stats, report, gram_values, coefficients, polynomial
+export compile!, compile_ir, compiled, stats, report, gram_values, coefficients, polynomial,
+    set_condition_parameter!, condition_parameter
 export @state, @timevar, @auxfunction, @condition
 export quad, gram_margin!, forced_zeros!, @forced_zeros, Equilibria, QExt, check_certificate, minimize_parameter!, set_gram_scales!, gram_scales_from, gram_transforms_from
 # compiler / pass API
@@ -80,6 +81,6 @@ export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth
     Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce
 # shifted spectrum, invariant sub-bundles, a posteriori checks (shifted.jl)
 export FreeHomogeneous, Subbundle, subbundle_basis, conserved_two_forms, primitive_subbundle, shifted_spectrum_bound,
-    shifted_feasibility, shifted_workspace, shifted_feasibility!, certificate_check, trace_threshold_bound
+    shifted_feasibility, shifted_workspace, shifted_feasibility!, shifted_resolve!, certificate_check, trace_threshold_bound
 
 end

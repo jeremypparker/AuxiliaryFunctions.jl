@@ -87,15 +87,17 @@ function AF.run_pass!(::HamLinearMomentumGrams, ir::ProblemIR)
     end
 end
 
-const SHIFTED_KEYS = (:formulation, :sub, :xdeg, :cap, :proj, :mball, :solver, :eps, :lo, :hi, :rtol, :ball, :pweight, :scale, :metric_support, :beta, :rounds, :vdeg, :warm_beta, :max_iters, :seed_beta, :trace_target)
+const SHIFTED_KEYS = (:formulation, :sub, :xdeg, :cap, :proj, :mball, :solver, :eps, :lo, :hi, :rtol, :ball, :pweight, :scale, :metric_support, :beta, :rounds, :vdeg, :warm_beta, :max_iters, :seed_beta, :trace_target, :degq, :mproj, :nowarm, :cache)
 
 "`setup(m)` for `shifted_spectrum_bound`/`shifted_feasibility` on P8 (see the header); returns (setup, info)."
 function ham_shifted_setup(P, params)
     k = P.params.k
     degx = P.params.degx
+    degq = get(params, :degq, 0)
+    mdeg = max(degx, degq)
     sub = get(params, :sub, k >= 2 ? :primitive : :full)
     useball = get(params, :ball, false)
-    xdeg = get(params, :xdeg, useball ? degx + 2 : max(degx + 2, 4))
+    xdeg = get(params, :xdeg, useball ? mdeg + 2 : max(mdeg + 2, 4))
     iseven(xdeg) || (xdeg += 1)
     energy = to_known(P.sets.Ω.eq[1])                 # H − E
     domain = useball ? BasicSet(to_known(P.sets.Ω.ineq[1]); eqs = [energy]) : BasicSet(; eqs = [energy])
@@ -105,13 +107,17 @@ function ham_shifted_setup(P, params)
     # metric's own degree (sufficient; rows x-deg ≤ degx instead of ≤ xdeg)
     mball = get(params, :mball, false)
     ballset = BasicSet(to_known(P.sets.Ω.ineq[1]))
+    mproj = get(params, :mproj, false)
+    mproj && !(degx == 0 && degq > 0) && error("mproj = true needs a position-only metric (degx = 0, degq ≥ 1)")
     proj = get(params, :proj, false)
-    proj && degx != 0 && error("proj = true needs a constant metric (degx = 0)")
+    proj && mdeg != 0 && error("proj = true needs a constant metric (degx = degq = 0)")
+    qset = BasicSet(P.hamiltonian.E - to_known(P.hamiltonian.V))
     if proj
-        domain = BasicSet(P.hamiltonian.E - to_known(P.hamiltonian.V))
+        domain = qset
         xdeg = get(params, :xdeg, 4)
     end
-    info = Dict{Symbol,Any}(:sub => sub, :xdeg => xdeg, :useball => useball, :proj => proj, :mball => mball)
+    info = Dict{Symbol,Any}(:sub => sub, :xdeg => xdeg, :useball => useball, :proj => proj,
+                            :mball => mball, :mproj => mproj, :degq => degq)
     setup = m -> begin
         x = state!(m, PolyDynamics([to_known(fi) for fi in P.fibre.f]))
         if sub == :primitive
@@ -138,10 +144,13 @@ function ham_shifted_setup(P, params)
         end
         append!(ps, [SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, n))])
         set_passes!(m, ps)
-        metric_set = support == :q ? BasicSet(P.hamiltonian.E - to_known(P.hamiltonian.V)) :
-                     mball ? ballset : domain
+        degq > degx && (state_ansatz = state_ansatz ⊕ Poly(x[1:3]; deg = (degx+1):degq))
+        # The metric and cap of a position-only metric also hold on the energy projection.
+        metric_set = mproj || support == :q ? qset : mball ? ballset : domain
+        even_mdeg = 2 * cld(mdeg, 2)
+        metric_degree = mproj ? max(even_mdeg, 4) : mball ? even_mdeg : xdeg
         (w = w, U = state_ansatz ⊗ Homogeneous(w, 2), on = domain, xdegree = xdeg,
-         metric_xdegree = degx == 0 ? 0 : mball ? degx : xdeg, metric_on = degx == 0 ? FreeSet() : metric_set)
+         metric_xdegree = mdeg == 0 ? 0 : metric_degree, metric_on = mdeg == 0 ? FreeSet() : metric_set)
     end
     return setup, info
 end
@@ -180,7 +189,8 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
     if beta === nothing
         r = shifted_spectrum_bound(setup; optimizer, lo = get(params, :lo, 0.0),
                                    hi = get(params, :hi, 4.0 * k), cap,
-                                   rtol = get(params, :rtol, 1e-3), atol = 1e-4, configure, margin_tol = mtol)
+                                   rtol = get(params, :rtol, 1e-3), atol = 1e-4, configure, margin_tol = mtol,
+                                   cache = get(params, :cache, true))
     else
         warm_beta = get(params, :warm_beta, nothing)
         trial = if warm_beta === nothing
@@ -219,10 +229,11 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
     chkstr = join([@sprintf("%s res %.1e eig %.1e", c.name, c.max_residual, c.min_eig) for c in chk], ", ")
     st = stats(m)
     search = beta === nothing ?
-        "bisection ($(length(r.history)) SDPs, bracket [$(round(r.lo, sigdigits = 6)), $(round(r.hi, sigdigits = 6))]): " :
+        "bisection ($(length(r.history)) SDPs, $(count(h -> h.cached, r.history)) reused, bracket [$(round(r.lo, sigdigits = 6)), $(round(r.hi, sigdigits = 6))]): " :
         "fixed beta: "
-    notes = "solver=$(solver); " * @sprintf("shifted k=%d sub=%s m=%d xdeg=%d ball=%s proj=%s mball=%s cap=%s: β=%.6g margin=%.3e; ", k, sub,
-                     info[:m], xdeg, string(useball), string(proj), string(mball), string(get(params, :cap, 100)), r.beta, r.margin) *
+    notes = "solver=$(solver); " * @sprintf("shifted k=%d sub=%s m=%d xdeg=%d degq=%d ball=%s proj=%s mball=%s mproj=%s cap=%s: β=%.6g margin=%.3e; ", k, sub,
+                     info[:m], xdeg, info[:degq], string(useball), string(proj), string(mball), string(info[:mproj]),
+                     string(get(params, :cap, 100)), r.beta, r.margin) *
             search * hist * "; check: " * chkstr * defect_notes
     row = aux_row(P, params, m, r.bound, st.build_s + st.lower_s, total - st.build_s - st.lower_s; notes)
     return merge(row, (status = string(termination_status(m)),))

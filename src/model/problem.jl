@@ -5,7 +5,10 @@ struct AuxCondition
     set::AuxSet
     degree::Union{Nothing,Int}       # certificate degree D (nothing = automatic)
     name::String
+    parametric::Union{Nothing,AuxAffine}   # E₁ of a parametric condition E₀ + θ·E₁ (nothing: plain)
+    theta::Base.RefValue{QQ}               # current parameter, shared with the IR
 end
+AuxCondition(spec, set, degree, name) = AuxCondition(spec, set, degree, name, nothing, Ref(zero(QQ)))
 
 mutable struct AuxProblem
     vars::Vector{AuxVar}
@@ -85,17 +88,28 @@ function auxfunction!(m, name::Symbol, ansatz::Ansatz)
 end
 
 """
-    condition!(m, expr ≥ 0; on = FreeSet(), degree = nothing, name = "")
+    condition!(m, expr ≥ 0; on = FreeSet(), degree = nothing, name = "", parametric = nothing, parameter = 0)
 
 Add the condition "expr ≥ 0 on S" (or "expr == 0"). `expr` must be affine in
 the decisions. `degree` sets the total degree D of the Putinar certificate
 (default: the expression degree rounded up to even).
+
+Parametric condition: with `parametric = E₁` (affine in the decisions) the
+condition is "expr + θ·E₁ ≥ 0" for a scalar parameter θ (initially
+`parameter`). The problem is compiled once; `set_condition_parameter!` then
+changes θ by rewriting the affected row coefficients of the lowered model in
+place. The compiler uses the support of both expressions and keeps all
+parameter-dependent matching rows so an update can cross zero safely.
 """
-function condition!(m, c::ConditionSpec; on::AuxSet = FreeSet(), degree::Union{Nothing,Int} = nothing, name::AbstractString = "")
+function condition!(m, c::ConditionSpec; on::AuxSet = FreeSet(), degree::Union{Nothing,Int} = nothing, name::AbstractString = "",
+        parametric = nothing, parameter::Real = 0)
     p = aux(m)
     _check_open(p)
     nm = isempty(name) ? "c$(length(p.conditions) + 1)" : String(name)
-    push!(p.conditions, AuxCondition(c, on, degree, nm))
+    par = parametric === nothing ? nothing : affine(parametric)
+    par === nothing || isfinite(Float64(parameter)) ||
+        throw(ArgumentError("condition parameter must be finite in Float64"))
+    push!(p.conditions, AuxCondition(c, on, degree, nm, par, Ref(par === nothing ? zero(QQ) : exact(parameter))))
     return AuxConditionRef(m, length(p.conditions))
 end
 condition!(m, b::Bool; kw...) = throw(ArgumentError("condition evaluated to a Bool; the expression contains no decision"))

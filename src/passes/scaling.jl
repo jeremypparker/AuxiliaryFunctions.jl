@@ -156,8 +156,8 @@ _pow2(::Type{T}, k::Int) where {T} = k >= 0 ? convert(T, big(2)^k) : inv(convert
 function _balance_columns!(ir::ProblemIR{T}) where {T}
     nz1 = size(ir.H, 2)
     mx = zeros(nz1)
-    for c in ir.conditions
-        A = c.A
+    for c in ir.conditions, A in (c.A, param_matrix(c))
+        A === nothing && continue
         for j in 2:nz1, k in nzrange(A, j)
             mx[j] = max(mx[j], abs(Float64(nonzeros(A)[k])))
         end
@@ -183,6 +183,7 @@ function run_pass!(p::Scaling, ir::ProblemIR{T,B}) where {T,B}
                 for c in ir.conditions
                     d = [_pow2(T, sum(e * u[i] for (i, e) in exponents(m); init = 0)) for m in c.monos]
                     c.A = sparse(Diagonal(d)) * c.A
+                    haskey(c.info, :param_A) && (c.info[:param_A] = sparse(Diagonal(d)) * c.info[:param_A])
                     c.localisers = [_scale_poly(g, u) for g in c.localisers]
                     c.equalities = [_scale_poly(h, u) for h in c.equalities]
                     c.info[:scaled] = true

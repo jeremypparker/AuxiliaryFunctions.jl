@@ -132,11 +132,21 @@ function element_column(ctx::BuildCtx{T,B}, tab::ElementTable{T,B}, k::Int, ops:
     return p
 end
 
-"Build exact columns for one condition."
+"""
+Build exact columns for one condition: (monos, I, J, V) of expr, and for a
+parametric condition also (I₁, J₁, V₁) of E₁ on the same row map (else `nothing`).
+"""
 function build_condition(ctx::BuildCtx{T,B}, cond::AuxCondition) where {T,B}
-    lt = linearize(ctx, cond.spec.expr)
     rowid = Dict{PackedMono{B},Int}()
     monos = PackedMono{B}[]
+    I, J, V = _build_columns!(ctx, cond.spec.expr, rowid, monos)
+    par = cond.parametric === nothing ? nothing : _build_columns!(ctx, cond.parametric, rowid, monos)
+    return monos, I, J, V, par
+end
+
+"Exact (row, decision, coefficient) triplets of an affine expression; rows through the shared `rowid`/`monos`."
+function _build_columns!(ctx::BuildCtx{T,B}, expr::AuxAffine, rowid::Dict{PackedMono{B},Int}, monos::Vector{PackedMono{B}}) where {T,B}
+    lt = linearize(ctx, expr)
     I = Int[]; J = Int[]; V = T[]
     function emit!(col::Int, p::SPoly{T,B})
         for (m, c) in p.terms
@@ -173,7 +183,7 @@ function build_condition(ctx::BuildCtx{T,B}, cond::AuxCondition) where {T,B}
             emit!(ctx.offsets[f] + k, acc)
         end
     end
-    return monos, I, J, V
+    return I, J, V
 end
 
 """
@@ -238,6 +248,7 @@ function estimate_degree(p::AuxProblem)
     dmax = 0
     for c in p.conditions
         de = expr_degree(c.spec.expr, dyndeg)
+        c.parametric === nothing || (de = max(de, expr_degree(c.parametric, dyndeg)))
         g, h = set_generators(c.set, p.tvar)
         dg = maximum(degree, vcat(g, h); init = 0)
         D = c.degree === nothing ? _evenceil(max(de, dg)) : c.degree
@@ -298,12 +309,13 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
             throw(ArgumentError("declared symmetry is not a symmetry of the dynamics (equivariance fails)"))
         built = [build_condition_orbit(ctx, c, G, seeds) for c in prob.conditions]
         N = length(dec)
-        for (c, (monos, cols)) in zip(prob.conditions, built)
+        for (c, (monos, cols, par)) in zip(prob.conditions, built)
             C = _assemble_csc(cols, length(monos), N)
             g, h = set_generators(c.set, prob.tvar)
             loc = [kp(ctx, x.p) for x in g]; eqs = [kp(ctx, x.p) for x in h]
             foreach(q -> _check_invariant(G, q, "the set of condition $(c.name)"), vcat(loc, eqs))
             info = Dict{Symbol,Any}(:orbit_rows => true, :orbit_group => G, :orbit_gens => copy(prob.symmetries))
+            par === nothing || _add_parameter!(info, c, _assemble_csc(par, length(monos), N))
             # A aliases C until the first reparametrisation (passes never mutate A or C in place)
             push!(conds, ConditionIR{T,B}(c.name, c.spec.sense, monos, C, C, loc, eqs,
                 c.degree === nothing ? 0 : c.degree, GramBlock{B}[], Vector{PackedMono{B}}[], info))
@@ -311,13 +323,15 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     else
         built = [build_condition(ctx, c) for c in prob.conditions]
         N = length(dec)
-        for (c, (monos, I, J, V)) in zip(prob.conditions, built)
+        for (c, (monos, I, J, V, par)) in zip(prob.conditions, built)
             C = sparse(I, J, V, length(monos), N)
             dropzeros!(C)
+            info = Dict{Symbol,Any}()
+            par === nothing || _add_parameter!(info, c, dropzeros!(sparse(par..., length(monos), N)))
             g, h = set_generators(c.set, prob.tvar)
             push!(conds, ConditionIR{T,B}(c.name, c.spec.sense, monos, C, copy(C),
                 [kp(ctx, x.p) for x in g], [kp(ctx, x.p) for x in h],
-                c.degree === nothing ? 0 : c.degree, GramBlock{B}[], Vector{PackedMono{B}}[], Dict{Symbol,Any}()))
+                c.degree === nothing ? 0 : c.degree, GramBlock{B}[], Vector{PackedMono{B}}[], info))
         end
     end
     H = sparse(1:N, 1:N, ones(T, N), N, N)
@@ -326,4 +340,12 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
             :interval => prob.interval,
             :forced_zeros => copy(get(prob.options, :forced_zeros, Any[])),
             :gram_scales => get(prob.options, :gram_scales, nothing)))
+end
+
+"Keep the slope columns on the same row and decision maps as the base expression."
+function _add_parameter!(info, c, slope)
+    info[:param_C] = slope
+    info[:param_A] = slope
+    info[:param_theta] = c.theta
+    return
 end

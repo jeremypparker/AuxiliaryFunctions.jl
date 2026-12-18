@@ -58,6 +58,10 @@ function apply_row_transform!(c::ConditionIR{T,B}, polys::Vector{SPoly{T,B}}, re
     newm, R = _row_transform(c.monos, polys)
     c.C = dropzeros!(R * c.C)
     c.A = dropzeros!(R * c.A)
+    if haskey(c.info, :param_A)
+        c.info[:param_C] = dropzeros!(R * c.info[:param_C])
+        c.info[:param_A] = dropzeros!(R * c.info[:param_A])
+    end
     c.monos = newm
     push!(get!(() -> Any[], c.info, :row_transforms), record)
     return c
@@ -91,6 +95,7 @@ function run_pass!(p::Homogenise, ir::ProblemIR{T,B}) where {T,B}
             Zs = Set(Z)
             zdeg(m) = count(in(Zs), indices(m))
             allrows = unique(rowvals(c.C))
+            haskey(c.info, :param_C) && (allrows = unique(vcat(allrows, rowvals(c.info[:param_C]))))
             D = maximum((zdeg(c.monos[r]) for r in allrows); init = 0)
             D = 2 * cld(D, 2) + 2 * p.extra
             qz = SPoly{T,B}()

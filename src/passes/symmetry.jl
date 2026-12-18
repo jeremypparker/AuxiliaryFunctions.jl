@@ -17,8 +17,11 @@ function _poly_invariant(g::SignedPerm, p::SPoly)
 end
 
 function _columns_invariant(g::SignedPerm, c::ConditionIR{T,B}) where {T,B}
+    A1 = param_matrix(c)
+    return _columns_invariant(g, c, c.A) && (A1 === nothing || _columns_invariant(g, c, A1))
+end
+function _columns_invariant(g::SignedPerm, c::ConditionIR{T,B}, A::SparseMatrixCSC) where {T,B}
     rowid = Dict(m => i for (i, m) in enumerate(c.monos))
-    A = c.A
     rv = rowvals(A); nzv = nonzeros(A)
     for j in 1:size(A, 2)
         rng = nzrange(A, j)

@@ -3,6 +3,15 @@
 # one VectorAffineFunction-in-Zeros per condition (coefficient matching), with
 # exactly dependent rows removed. Exact data are rounded to Float64 once here.
 
+# Each entry is (output row, intercept, slope) in equilibrated solver coordinates.
+const ParamCoefficient = Tuple{Int,Float64,Float64}
+
+struct ParamRows
+    byvar::Vector{Pair{MOI.VariableIndex,Vector{ParamCoefficient}}}
+    constants::Vector{ParamCoefficient}
+    consts::Vector{Float64}
+end
+
 struct LoweredCondition
     name::String
     nrows::Int
@@ -12,9 +21,10 @@ struct LoweredCondition
     constraint::Any                       # JuMP ConstraintRef (or nothing)
     dropped::Any                          # rows dropped as mod-p dependent, kept for replay (`replay_dropped`)
     row_scales::Union{Nothing,Vector{Float64}} # equilibration factors for the kept rows
+    param::Union{Nothing,ParamRows}
 end
-LoweredCondition(name, nrows, ndropped, blocks, grams, constraint, dropped = nothing) =
-    LoweredCondition(name, nrows, ndropped, blocks, grams, constraint, dropped, nothing)
+LoweredCondition(name, nrows, ndropped, blocks, grams, constraint) =
+    LoweredCondition(name, nrows, ndropped, blocks, grams, constraint, nothing, nothing, nothing)
 
 mutable struct CompiledProblem
     ir::Any                               # ProblemIR
@@ -117,6 +127,22 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
             r = rowof(m)
             push!(Ir, r); push!(Jc, j == 1 ? 0 : posof(zidx[j-1])); push!(Vv, _f64(nzv[k])); push!(Vp, ModP(nzv[k]))
         end
+        A1 = param_matrix(c)
+        pI = Int[]; pJ = Int[]; pV = Float64[]
+        if A1 !== nothing
+            if Apar !== nothing || (elim !== nothing && any(j -> !isempty(nzrange(A1, j)), elim.cols))
+                throw(ArgumentError("condition $(c.name) cannot combine an affine parameter with a bilinear coupling"))
+            end
+            rv1 = rowvals(A1); nz1 = nonzeros(A1)
+            for j in 1:size(A1, 2), k in nzrange(A1, j)
+                m = c.monos[rv1[k]]
+                isrep(m) || continue
+                r = rowof(m)
+                push!(pI, r); push!(pJ, j == 1 ? 0 : posof(zidx[j-1])); push!(pV, Float64(nz1[k]))
+                # Only drop static rows using other static rows. Their replay is independent of θ.
+                push!(inexact_rows, r)
+            end
+        end
         grams = Any[]
         bsizes = Int[]
         tvar = margin_var === nothing ? nothing : JuMP.index(margin_var)   # Gram margin: X = Y + t·I (model/quad.jl)
@@ -199,10 +225,16 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         nv = length(vars)
         # assemble rows (sum duplicates), constant column as position nv+1
         M = sparse(Ir, [j == 0 ? nv + 1 : j for j in Jc], Vv, nr, nv + 1)
-        Mt = sparse(transpose(M))
+        P = isempty(pI) ? nothing : sparse(pI, [j == 0 ? nv + 1 : j for j in pJ], pV, nr, nv + 1)
+        Mt = if P === nothing
+            sparse(transpose(M))
+        else
+            θ = Float64(c.info[:param_theta][])
+            sparse(transpose(M + θ * P))
+        end
         # dependent-row removal on the exact data (mod p), constant column last
         rowsP = _modp_rows(nr, Ir, [j == 0 ? nv + 1 : j for j in Jc], Vp)
-        # rows carrying inexact (Float64 symmetry-adapted) coefficients are kept unconditionally
+        # Rows with symmetry-adapted or parameter-dependent coefficients are kept unconditionally.
         exact_idx = [r for r in 1:nr if !(r in inexact_rows)]
         keep = trues(nr)
         inconsistent = false
@@ -255,9 +287,52 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         end
         Apar === nothing || _record_param_rows!(model, elim, c, Apar, rowid, kept, zidx, cref, rsv;
             dropped = dropped, drec = drec)
-        push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref, drec, rsv))
+        param = P === nothing ? nothing : _lower_param_rows(M, P, kept, vars, rsv, consts)
+        push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref, drec, rsv, param))
     end
     return z, Hf, lowered, (time_ns() - t0) / 1e9
+end
+
+function _lower_param_rows(M, P, kept, vars, scales, consts)
+    pos = zeros(Int, size(M, 1))
+    pos[kept] .= eachindex(kept)
+    byvar = Pair{MOI.VariableIndex,Vector{ParamCoefficient}}[]
+    constants = ParamCoefficient[]
+    for j in axes(P, 2)
+        isempty(nzrange(P, j)) && continue
+        coeffs = j == size(P, 2) ? constants : ParamCoefficient[]
+        for k in nzrange(P, j)
+            r = rowvals(P)[k]
+            i = pos[r]
+            a0 = scales[i] * M[r, j]
+            a1 = scales[i] * nonzeros(P)[k]
+            push!(coeffs, (i, a0, a1))
+        end
+        j <= length(vars) && push!(byvar, vars[j] => coeffs)
+    end
+    return ParamRows(byvar, constants, consts)
+end
+
+function _apply_param!(m, cref, param::ParamRows, θ::Float64)
+    rows(coeffs) = [(i, muladd(θ, a1, a0)) for (i, a0, a1) in coeffs]
+    changes = [(v, rows(coeffs)) for (v, coeffs) in param.byvar]
+    constants = rows(param.constants)
+    all(isfinite(v) for (_, rs) in changes for (_, v) in rs) &&
+        all(isfinite(v) for (_, v) in constants) ||
+        throw(ArgumentError("parameter produces non-finite row coefficients"))
+    backend = JuMP.backend(m)
+    ci = JuMP.index(cref)
+    for (v, rs) in changes
+        MOI.modify(backend, ci, MOI.MultirowChange(v, rs))
+    end
+    if !isempty(constants)
+        consts = copy(param.consts)
+        for (i, v) in constants
+            consts[i] = v
+        end
+        MOI.modify(backend, ci, MOI.VectorConstantChange(consts))
+    end
+    return
 end
 
 """

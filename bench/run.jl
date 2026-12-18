@@ -150,7 +150,7 @@ function run_ladder(problem, label, rungs, method; limit, memgb, threads, from =
     for (i, p) in enumerate(rungs)
         started = started || occursin(from, pstring(p))
         started || continue
-        warm = no_warmup ? "nowarm" : repr(merge(rungs[1], (threads = threads,)))
+        warm = no_warmup || get(p, :nowarm, false) ? "nowarm" : repr(merge(rungs[1], (threads = threads,)))
         println(@sprintf("[%s] %-14s %-6s %-40s ...", Dates.format(now(), "HH:MM:SS"), label, method, pstring(p))); flush(stdout)
         row = run_rung(method, problem, label, p, warm; limit, memgb, threads)
         append_row(row, label)

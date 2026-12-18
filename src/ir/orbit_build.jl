@@ -118,17 +118,24 @@ end
 "Column builder for one condition on orbit representatives (CSC assembled per column)."
 function build_condition_orbit(ctx::BuildCtx{T,B}, cond::AuxCondition, G::SymGroup,
         seeds::Vector{SeedTable{T,B}}) where {T,B}
-    lt = linearize(ctx, cond.spec.expr)
     cache = CanonCache{B}(G)
-    _check_invariant(G, lt.constant, "the known part of condition $(cond.name)")
-    for (_, p) in lt.scalars
-        _check_invariant(G, p, "a scalar coefficient of condition $(cond.name)")
-    end
-    for (q, _, _) in lt.funterms
-        _check_invariant(G, q, "a known multiplier in condition $(cond.name)")
-    end
     rowid = Dict{PackedMono{B},Int32}()
     monos = PackedMono{B}[]
+    cols = _orbit_columns!(ctx, cond.spec.expr, cond.name, G, seeds, cache, rowid, monos)
+    par = cond.parametric === nothing ? nothing :
+        _orbit_columns!(ctx, cond.parametric, cond.name, G, seeds, cache, rowid, monos)
+    return monos, cols, par
+end
+
+function _orbit_columns!(ctx::BuildCtx{T,B}, expr::AuxAffine, name, G, seeds, cache, rowid, monos) where {T,B}
+    lt = linearize(ctx, expr)
+    _check_invariant(G, lt.constant, "the known part of condition $name")
+    for (_, p) in lt.scalars
+        _check_invariant(G, p, "a scalar coefficient of condition $name")
+    end
+    for (q, _, _) in lt.funterms
+        _check_invariant(G, q, "a known multiplier in condition $name")
+    end
     cols = Dict{Int,Tuple{Vector{Int32},Vector{T}}}()
     function emit!(col::Int, acc::Dict{PackedMono{B},T})
         isempty(acc) && return
@@ -186,7 +193,7 @@ function build_condition_orbit(ctx::BuildCtx{T,B}, cond::AuxCondition, G::SymGro
             emit!(ctx.offsets[f] + k, acc)
         end
     end
-    return monos, cols
+    return cols
 end
 
 "Assemble a CSC matrix from per-column (rows, values)."
