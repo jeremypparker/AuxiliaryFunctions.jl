@@ -101,3 +101,19 @@ function pkg_lie(p, dyn)
     q = AFX.lie(K, AFX.polynomial([(c, m) for (m, c) in p]).p)
     canon([sort!(collect(Int, AFX.indices(m))) => c for (m, c) in q.terms])
 end
+
+"""
+Exact ring replay of a bulk+head defect certificate (defect_bulk_head) at ring length n:
+    U − x_1² − L_f(Σ_i S^i v_b + v_h) == Σ_{i∉H} S^i r_b + R_h,   U = U_h + c (n − |H|).
+"""
+function replay_defect_ring(m, z, n)
+    vb = LS.aeval(m.vb, z); vh = LS.aeval(m.vh, z); rb = LS.aeval(m.rb, z); Rh = LS.aeval(m.Rh, z)
+    U = z[m.Uh] + z[m.c] * (n - m.nH)
+    V = padd(ring_sum(vb, n), to_ring(vh, n))
+    lhs = padd(constpoly(U), [[1, 1] => -1], pscale(lie(V, ring_dyn(n; F = m.F, scaled = m.dyn.β != 1)), -1))
+    acc = Pair{Vector{Int},Any}[]
+    for i in m.H[2]+1:m.H[1]+n-1, (mono, c) in rb
+        push!(acc, sort!([ringsite(k + i, n) for k in mono]) => c)
+    end
+    iszeropoly(psub(lhs, padd(canon(acc), to_ring(Rh, n))))
+end
