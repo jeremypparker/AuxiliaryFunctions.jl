@@ -75,6 +75,21 @@ end
     @test err isa ArgumentError && occursin("orbit-representative", err.msg)
 end
 
+@testset "orbit rows × FreeHomogeneous: basis covers every permuted variable" begin
+    m = AuxModel(qmosek())
+    x = state!(m, static_dyn(3))
+    symmetry!(m, SignedPerm([1, 3, 2], ones(Int, 3)))
+    set_passes!(m, [CheckSymmetry(), FreeHomogeneous(), GramBasis(), SymmetryBlocks()])
+    @variable(m, a)
+    @constraint(m, a == 1)
+    condition!(m, a * (x[2]^2 + x[3]^2) >= 0; on = BasicSet(; eqs = [x[1]^2 - 1]))
+    optimize!(m)
+    c = only(compiled(m).ir.conditions)
+    @test AF.is_orbit_rows(c) && c.info[:structured]
+    @test Set(Tuple(AF.indices(m)) for b in c.blocks for m in b.basis) == Set([(2,), (3,)])
+    @test termination_status(m) == MOI.OPTIMAL
+end
+
 "ẋ = −4x, condition β·q·x² − q·Lie(x)² = (β − 16)·q·x² ≥ 0 with Gram X = Y + t on [x]; max t."
 function param_model(β0; trq = true, normalize = false)
     m = AuxModel(qmosek())

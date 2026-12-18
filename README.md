@@ -10,7 +10,7 @@ The target is ODEs with many variables at moderate degree, such as Galerkin trun
 
 You state the conditions with operators such as `Lie`, `∂t` and `growth`, acting on function-valued unknowns over semialgebraic sets. The package compiles them into a reduced conic program and solves it with any MathOptInterface solver.
 
-> **Status: research code.** The API will change. Bounds are floating-point SDP solutions with a numerical a-posteriori check (`check_certificate`). They are not yet rigorously validated.
+> **Status: research code.** The API will change. The package provides numerical SDP checks through `check_certificate`. The research scripts below also replay selected bounds in exact arithmetic.
 
 ## Example
 
@@ -81,6 +81,13 @@ The harness runs each rung in a fresh process with time and memory limits, check
 | Kuramoto–Sivashinsky, quartic V | stalls or out of memory | N = 24 in 56 s |
 | Lorenz leading Lyapunov exponent | (2,2) only | degree (12,2) |
 | Lorenz minimal period | returns invalid bounds at several degrees | valid at every degree |
+
+## Research: head/tail and local certificates
+
+- Odd Kuramoto–Sivashinsky at viscosity $4/49$ has uniform upper bounds on mean energy of 110.29177 for Galerkin cutoffs $N \ge 24$ (quadratic) and 38.8825 for $N \ge 7$ (quartic, exactly $15553/400$). [KS certificates](research/ks_headtail/README.md)
+- For Kolmogorov flow at $Re=30$, the cubic Fourier head gives an exact lower bound of 0.050139770 on mean dissipation for every square cutoff $N \ge 12$. The tested quartic lift gave 0.050139709. At cutoff $(2,4)$, the largest tested small head recovered about 9% of the numerical gain from the full quartic SDP. The tested two-mass dual reconstruction fails the lifted enstrophy moment equations. [Exact replay](research/kolmogorov_headtail/replay_lifted.jl) · [Dual test](research/kolmogorov_headtail/dual_obstruction.jl)
+- For Lorenz–96 at $F=8$, the mean squared neighbour difference (`:diffsq`) has an exact quadratic upper bound of 45.21324405 for $n \ge 4$. Quartic local stencils showed no gain in the tested models. Fourier heads recover part of the finite-ring quartic gain, but a fixed number of modes cannot improve the best uniform quadratic bound in the tested dictionary. Local bounds on the single-site defect $x_1^2$ grow linearly with ring size. A Fourier head certifies an upper bound of 249 at $n=16$. [Local certificates](research/l96_local/README.md) · [Fourier verification](research/l96_local/fourier_verify.jl)
+- For the P8 Hamiltonian at $E=3$, numerical SOS checks give 0.695040 for the largest Lyapunov exponent and a direct trace-threshold bound of 1.587050 for the top-two sum. Ordering gives the stronger bound 1.390080 by doubling the largest-exponent bound. The zero symplectic pair gives the same upper bound for the top-three sum. [Benchmark results](bench/results/lyapunov_hamiltonian.csv)
 
 ## Running the tests
 

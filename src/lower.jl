@@ -11,9 +11,10 @@ struct LoweredCondition
     grams::Vector{Any}                    # Symmetric{VariableRef} / VariableRef per block
     constraint::Any                       # JuMP ConstraintRef (or nothing)
     dropped::Any                          # rows dropped as mod-p dependent, kept for replay (`replay_dropped`)
+    row_scales::Union{Nothing,Vector{Float64}} # equilibration factors for the kept rows
 end
-LoweredCondition(name, nrows, ndropped, blocks, grams, constraint) =
-    LoweredCondition(name, nrows, ndropped, blocks, grams, constraint, nothing)
+LoweredCondition(name, nrows, ndropped, blocks, grams, constraint, dropped = nothing) =
+    LoweredCondition(name, nrows, ndropped, blocks, grams, constraint, dropped, nothing)
 
 mutable struct CompiledProblem
     ir::Any                               # ProblemIR
@@ -254,7 +255,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         end
         Apar === nothing || _record_param_rows!(model, elim, c, Apar, rowid, kept, zidx, cref, rsv;
             dropped = dropped, drec = drec)
-        push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref, drec))
+        push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref, drec, rsv))
     end
     return z, Hf, lowered, (time_ns() - t0) / 1e9
 end

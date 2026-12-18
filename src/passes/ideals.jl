@@ -143,7 +143,7 @@ the monomials of total degree ≤ (D − deg g_j)/2 that
 """
 function structured_gram_bases(c::ConditionIR{T,B}; nweights::Int = 40) where {T,B}
     M = PackedMono{B}
-    S = support(c)
+    S = full_support(c)
     D = cert_degree(c, S)
     leads = get(c.info, :ideal_leads, M[])
     idealset = Set(get(c.info, :ideal, Int[]))
@@ -167,7 +167,9 @@ function structured_gram_bases(c::ConditionIR{T,B}; nweights::Int = 40) where {T
             caps[v] = maximum((count(==(v), indices(m)) for m in S); init = 0) ÷ 2
         end
         rng = MersenneTwister(1)
-        for _ in 1:nweights
+        # Orbit blocks need a permutation-invariant basis. The exponent box
+        # on full support is invariant, but individual random weights are not.
+        for _ in 1:(is_orbit_rows(c) ? 0 : nweights)
             w = Dict(v => rand(rng, -3:3) for v in free)
             vals = [_weight(w, m) for m in S]
             push!(weights, (w, minimum(vals), maximum(vals)))

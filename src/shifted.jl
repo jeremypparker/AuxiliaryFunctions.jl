@@ -218,8 +218,10 @@ function certificate_check(m)
     cp = compiled(m)
     cp === nothing && throw(ArgumentError("model not compiled"))
     out = NamedTuple[]
-    for c in Iterators.flatten((cp.conditions, get(m.ext, :shifted_parameter_rows, LoweredCondition[])))
+    link = get(m.ext, :shifted_parameter_link, nothing)
+    for c in Iterators.flatten((cp.conditions, link === nothing ? () : (link.row,)))
         r = c.constraint === nothing ? Float64[] : _constraint_residual(m, c.constraint)
+        c.row_scales === nothing || (r ./= c.row_scales)
         eig = Inf; gmax = 0.0
         for Q in c.grams
             if Q isa JuMP.VariableRef
@@ -432,17 +434,23 @@ function shifted_workspace(setup::Function; optimizer, cap::Real = 100, configur
     cp = compile!(m)
     u = cp.ir.functions[U.f.id].coords
     p = cp.ir.functions[product.f.id].coords
-    H = cp.H
+    _lower_shift_parameter!(m, cp, u, p, 0.0)
+    return (; model = m, s, newton)
+end
+
+function _lower_shift_parameter!(m, cp, u, p, beta)
     # Both ansatze use the same element table. Linking the coordinates in
     # the original basis also works when a pass fixes or eliminates some.
-    base = H[p, :]
-    slope = -2 * H[u, :]
+    base = cp.H[p, :]
+    slope = -2 * cp.H[u, :]
     n = length(p)
-    f = _shift_parameter_function(cp.z, base)
+    f = _shift_parameter_function(cp.z, base + beta * slope)
     ci = MOI.add_constraint(JuMP.backend(m), f, MOI.Zeros(n))
     cref = JuMP.ConstraintRef(m, ci, JuMP.VectorShape())
-    m.ext[:shifted_parameter_rows] = [LoweredCondition("beta link", n, 0, Int[], Any[], cref)]
-    return (; model = m, s, newton, ci, base, slope)
+    push!(cp.ir.options[:link_constraints], cref)
+    row = LoweredCondition("beta link", n, 0, Int[], Any[], cref)
+    m.ext[:shifted_parameter_link] = (; u, p, beta, base, slope, row)
+    return nothing
 end
 
 function _shift_parameter_function(z, A)
@@ -462,10 +470,13 @@ Update the parameter equality of a compiled shifted workspace and solve it.
 The returned model is the workspace model, so a later update replaces its result.
 """
 function shifted_feasibility!(ws, beta::Real)
-    isfinite(beta) || throw(ArgumentError("beta must be finite"))
-    data = ws.base + Float64(beta) * ws.slope
-    f = _shift_parameter_function(compiled(ws.model).z, data)
-    MOI.set(JuMP.backend(ws.model), MOI.ConstraintFunction(), ws.ci, f)
-    JuMP.optimize!(ws.model)
-    return merge(_shifted_result(ws.model, ws.s, ws.newton), (; beta))
+    value = Float64(beta)
+    isfinite(value) || throw(ArgumentError("beta must be finite in Float64"))
+    m = ws.model
+    link = m.ext[:shifted_parameter_link]
+    f = _shift_parameter_function(compiled(m).z, link.base + value * link.slope)
+    MOI.set(JuMP.backend(m), MOI.ConstraintFunction(), JuMP.index(link.row.constraint), f)
+    m.ext[:shifted_parameter_link] = merge(link, (; beta = value))
+    JuMP.optimize!(m)
+    return merge(_shifted_result(m, ws.s, ws.newton), (; beta))
 end

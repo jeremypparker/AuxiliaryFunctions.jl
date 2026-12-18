@@ -166,7 +166,8 @@ end
 Rescale the compiled IR exactly by x = 2^u y and re-lower it into the same JuMP
 model (`unlower!`, `rescale!`, `lower!`, `post_lower!`). Parameter-row refresh
 data, the Gram-margin normalisation and forced-zero face bases follow the new
-scaling; user PSD faces (`ParamFaces`) live on user variables and are kept.
+scaling, as does the shifted-spectrum β link. User PSD faces (`ParamFaces`)
+live on user variables and are kept.
 """
 function relower!(m::JuMP.Model, u::Vector{Int}; reason::AbstractString = "", pass::AbstractString = "RescaleRetry")
     p = aux(m)
@@ -179,6 +180,8 @@ function relower!(m::JuMP.Model, u::Vector{Int}; reason::AbstractString = "", pa
     z, Hf, lowered, tl = lower!(m, cp.ir)
     post_lower!(m, cp.ir, lowered)
     p.compiled = CompiledProblem(cp.ir, z, Hf, lowered, cp.build_seconds, cp.lower_seconds + tl, cp.coefftype)
+    link = get(m.ext, :shifted_parameter_link, nothing)
+    link === nothing || _lower_shift_parameter!(m, p.compiled, link.u, link.p, link.beta)
     log!(cp.ir, pass, (time_ns() - t0) / 1e9,
         (isempty(reason) ? "" : "after $(reason): ") * "extra log2 scales in [$(minimum(u)), $(maximum(u))]";
         scales = u, status = reason)

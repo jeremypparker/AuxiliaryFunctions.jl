@@ -140,6 +140,19 @@ end
         @test all(x -> x.max_residual < 1e-7 && x.min_eig > -1e-7, certificate_check(r.model))
     end
     @test calls[] == 1
+    # Rescaling replaces the reduced variables. The β link must constrain the
+    # new variables both on the retry solve and on subsequent in-place updates.
+    old_link = ws.model.ext[:shifted_parameter_link].row.constraint
+    AF.relower!(ws.model, ones(Int, c.ir.nvars))
+    @test !is_valid(ws.model, old_link)
+    optimize!(ws.model)
+    @test value(ws.s) ≈ -1 atol = 1e-6
+    r = shifted_feasibility!(ws, -0.75)
+    ref = shifted_feasibility(lin_setup(2), -0.75; optimizer = Mosek.Optimizer, cap = 10)
+    @test r.solved && ref.solved
+    @test r.margin ≈ ref.margin atol = 1e-6
+    @test only(filter(x -> x.name == "beta link", certificate_check(ws.model))).max_residual < 1e-7
+    @test calls[] == 1
     calls[] = 0
     r = shifted_spectrum_bound(setup; optimizer = Mosek.Optimizer, lo = -3, hi = 2)
     @test calls[] == 1

@@ -229,7 +229,7 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
 end
 
 # Embed the quadratic primal solution into the larger monomial and Gram bases.
-# Both models use the same unscaled P8 formulation and localisers.
+# Both models start with the same P8 formulation and localisers.
 function ham_warm_shifted(P, params, setup, beta, warm_beta; optimizer, cap, configure)
     low = lyapunov_hamiltonian(; k = 1, degx = 2, degz = 0, E = P.hamiltonian.E)
     lowsetup, _ = ham_shifted_setup(low, params)
@@ -243,6 +243,7 @@ function ham_warm_shifted(P, params, setup, beta, warm_beta; optimizer, cap, con
     cp = compile!(m)
     if start.solved && ham_check(start.model)
         old = compiled(start.model)
+        old_scales = get(old.ir.options, :scales, zeros(Int, old.ir.nvars))
         ref = AF.AuxFunctionRef(AF.aux(start.model).functions[1])
         coeffs = coefficients(value(ref))
         fn = cp.ir.functions[U.f.id]
@@ -268,12 +269,14 @@ function ham_warm_shifted(P, params, setup, beta, warm_beta; optimizer, cap, con
                 (from === nothing || block.U !== nothing) && continue
                 lower_block = previous.blocks[from]
                 positions = Dict(AF.indices(m) => p for (p, m) in enumerate(lower_block.basis))
+                undo_scale = [exp2(-sum(old_scales[i] for i in AF.indices(m); init = 0))
+                              for m in lower_block.basis]
                 Q = cp.conditions[i].grams[j]
                 Qold = old.conditions[i].grams[from]
                 for a in eachindex(block.basis), b in a:length(block.basis)
                     u = get(positions, AF.indices(block.basis[a]), 0)
                     v = get(positions, AF.indices(block.basis[b]), 0)
-                    g = u == 0 || v == 0 ? 0.0 : value(AF._gram_entry(Qold, u, v))
+                    g = u == 0 || v == 0 ? 0.0 : value(AF._gram_entry(Qold, u, v)) * undo_scale[u] * undo_scale[v]
                     set_start_value(AF._gram_entry(Q, a, b), g)
                     matched += u != 0 && v != 0
                 end
@@ -287,7 +290,7 @@ function ham_warm_shifted(P, params, setup, beta, warm_beta; optimizer, cap, con
 end
 
 # Reassemble the coefficient identity including rows discarded by exact
-# presolve. This check applies to the unscaled, unadapted P8 matrix certificates.
+# presolve. This check applies to the unadapted P8 matrix certificates.
 function p8_matching_residual(c, z, grams)
     M = eltype(c.monos)
     residual = Dict(zip(c.monos, Float64.(c.A) * z))
@@ -313,11 +316,13 @@ function p8_shifted_defect_bound(P, m, beta, margin, cap, check)
     n = cp.ir.nstates
     wdim = cp.ir.nvars - n
     z = AF._zvalues(cp)
+    scales = get(cp.ir.options, :scales, zeros(Int, cp.ir.nvars))
     # A monomial's maximum on a ball occurs at squared coordinates
     # proportional to its exponents.
     function monomial_max(exps, r2)
         d = sum(last, exps; init = 0)
-        return prod((r2 * e / d)^(e / 2) for (_, e) in exps; init = 1.0)
+        # The ball bounds the original variables x, while the IR uses y = 2^-scales x.
+        return prod((r2 * e / d)^(e / 2) * exp2(-scales[j] * e) for (j, e) in exps; init = 1.0)
     end
     defects = Float64[]
     residuals = Float64[]
