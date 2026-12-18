@@ -48,6 +48,7 @@ include("passes/gram_scaling.jl")
 include("passes/symmetry_blocks.jl")
 include("passes/homogenise.jl")
 include("passes/ideals.jl")
+include("passes/free_homogeneous.jl")
 include("passes/forced_zeros.jl")
 include("passes/param_faces.jl")
 
@@ -55,6 +56,8 @@ include("lower.jl")
 include("compile.jl")
 include("rescale.jl")
 include("replay.jl")
+include("shifted.jl")
+include("trace_threshold.jl")
 include("macros.jl")
 include("check.jl")
 include("quasiconvex.jl")
@@ -75,5 +78,8 @@ export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passe
 # fibres, homogenisation, ideals
 export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth, q,
     Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce
+# shifted spectrum, invariant sub-bundles, a posteriori checks (shifted.jl)
+export FreeHomogeneous, Subbundle, subbundle_basis, conserved_two_forms, primitive_subbundle, shifted_spectrum_bound,
+    shifted_feasibility, shifted_workspace, shifted_feasibility!, certificate_check, trace_threshold_bound
 
 end

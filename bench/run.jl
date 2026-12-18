@@ -3,6 +3,7 @@
 #   julia --project=bench bench/run.jl [labels or problems...] [--method naive|auxfn|both]  (aux = alias of auxfn)
 #         [--limit 600] [--mem 8] [--threads 8] [--from <params substring>] [--summary-only]
 #         [--keep-going]   (continue past numerical failures; still stop on time/memory kills)
+#         [--no-warmup]    (skip the separate warm-up solve inside each worker)
 #
 # Every rung runs in a fresh subprocess (bench/worker.jl) with a wall-clock limit and a
 # memory guard (polls the working set, kills above --mem GB). A ladder stops after the
@@ -11,11 +12,9 @@
 using Printf, Dates
 
 include(joinpath(@__DIR__, "ladders.jl"))
+include(joinpath(@__DIR__, "driver_path.jl"))
 
-"Driver directory under examples/ for a method name (`aux` is a reserved device name on Windows: alias of `auxfn`)."
-method_dir(m) = m == "aux" ? "auxfn" : m
-
-const JULIA = joinpath(Sys.BINDIR, Base.julia_exename())
+const JULIA = Base.julia_cmd()
 const RESULTS = joinpath(@__DIR__, "results")
 const COLS = [:problem, :method, :params, :n, :degree, :bound, :status, :build_s, :solve_s, :total_s,
               :peak_gb, :n_psd_blocks, :max_block, :n_rows, :notes, :label, :timestamp]
@@ -27,7 +26,7 @@ function parse_args(args)
     i = 1
     while i <= length(args)
         a = args[i]
-        if a in ("--summary-only", "--keep-going")
+        if a in ("--summary-only", "--keep-going", "--no-warmup")
             opts[a[3:end]] = true
         elseif startswith(a, "--")
             k = a[3:end]; v = args[i+1]; i += 1
@@ -40,22 +39,30 @@ function parse_args(args)
     sel, opts
 end
 
-"Working set of a Windows/Linux process in GB (best effort)."
+"""Peak resident memory of a worker process in GiB."""
 function proc_mem_gb(pid)
-    try
-        if Sys.iswindows()
-            out = read(`tasklist /FI "PID eq $pid" /FO CSV /NH`, String)
-            m = match(r"\"([\d,\.\s]+) K\"", out)
-            m === nothing && return 0.0
-            return parse(Float64, replace(m.captures[1], r"[,\.\s]" => "")) / 2^20
-        else
-            for l in eachline("/proc/$pid/status")
-                startswith(l, "VmRSS:") && return parse(Float64, split(l)[2]) / 2^20
-            end
+    if Sys.iswindows()
+        # PROCESS_MEMORY_COUNTERS starts with two DWORDs, then eight SIZE_Ts.
+        # Query the child directly. tasklist can be blocked by the Windows sandbox.
+        h = ccall((:OpenProcess, "kernel32"), stdcall, Ptr{Cvoid}, (UInt32, Int32, UInt32),
+                  0x00001000, 0, pid)
+        h == C_NULL && return nothing
+        try
+            header_words = 8 ÷ sizeof(UInt)
+            counters = zeros(UInt, header_words + 8)
+            counters[1] = sizeof(counters)
+            ok = ccall((:K32GetProcessMemoryInfo, "kernel32"), stdcall, Int32,
+                       (Ptr{Cvoid}, Ptr{UInt}, UInt32), h, counters, sizeof(counters))
+            return iszero(ok) ? nothing : counters[header_words + 1] / 2^30
+        finally
+            ccall((:CloseHandle, "kernel32"), stdcall, Int32, (Ptr{Cvoid},), h)
         end
-    catch
     end
-    0.0
+    path = "/proc/$pid/status"
+    for line in eachline(path)
+        startswith(line, "VmHWM:") && return parse(Float64, split(line)[2]) / 2^20
+    end
+    return nothing
 end
 
 csvfield(x) = begin
@@ -81,15 +88,32 @@ function run_rung(method, problem, label, params, warm; limit, memgb, threads)
     rp = merge(params, (time_limit = Float64(limit), threads = threads))
     cmd = `$JULIA --project=$(@__DIR__) --startup-file=no $(joinpath(@__DIR__, "worker.jl")) $method $problem $(repr(rp)) $warm $tmp`
     log = joinpath(RESULTS, "logs"); mkpath(log)
-    logfile = joinpath(log, "$(label)_$(method)_$(replace(pstring(params), r"[^\w=,]" => "")).log")
+    suffix = replace(pstring(params), r"[^\w=,]" => "")
+    if length(suffix) > 72    # leave room for the Windows checkout path
+        suffix = first(suffix, 55) * "_" * string(hash(pstring(params)); base = 16)
+    end
+    logfile = joinpath(log, "$(label)_$(method)_$(suffix).log")
     t0 = time()
-    proc = run(pipeline(cmd; stdout = logfile, stderr = logfile), wait = false)
+    proc = open(logfile, "w") do logio
+        run(pipeline(cmd; stdout = logio, stderr = logio), wait = false)
+    end
     pid = getpid(proc)
     peak = 0.0; killed = ""
     wall = 1.25limit + 120      # MOSEK gets `limit`; the wall kill also covers model building and warm-up
     while process_running(proc)
-        sleep(1.0)
-        m = proc_mem_gb(pid); peak = max(peak, m)
+        sleep(0.25)
+        process_running(proc) || break
+        m = try
+            proc_mem_gb(pid)
+        catch err
+            err isa SystemError || err isa Base.IOError || rethrow()
+            nothing
+        end
+        if m === nothing
+            process_running(proc) || break
+            killed = "MEMORY_MONITOR_ERROR"; kill(proc); break
+        end
+        peak = max(peak, m)
         if m > memgb
             killed = "MEMORY_LIMIT"; kill(proc); break
         elseif time() - t0 > wall
@@ -102,6 +126,10 @@ function run_rung(method, problem, label, params, warm; limit, memgb, threads)
         row = eval(Meta.parse(read(tmp, String)))
         rm(tmp; force = true)
         row = merge(row, (peak_gb = max(row.peak_gb, peak),))
+        if row.peak_gb > memgb
+            row = merge(row, (status = "MEMORY_LIMIT", bound = NaN,
+                              notes = "worker exceeded $(memgb) GiB between memory checks"))
+        end
     else
         st = killed == "" ? "ERROR" : killed
         tail = isfile(logfile) ? last(read(logfile, String), 300) : ""
@@ -115,20 +143,20 @@ end
 
 isgood(row) = row.status in ("OPTIMAL", "ALMOST_OPTIMAL", "SCREENED_FEASIBLE") && !isnan(row.bound) && !occursin("REF-VIOLATION", string(row.notes))
 
-function run_ladder(problem, label, rungs, method; limit, memgb, threads, from = "", keep_going = false)
-    script = joinpath(@__DIR__, "..", "examples", method_dir(method), problem * ".jl")
+function run_ladder(problem, label, rungs, method; limit, memgb, threads, from = "", keep_going = false, no_warmup = false)
+    script = driver_path(method, problem)
     isfile(script) || (println("skip $label/$method: no $(script)"); return)
     started = from == ""
     for (i, p) in enumerate(rungs)
         started = started || occursin(from, pstring(p))
         started || continue
-        warm = repr(merge(rungs[1], (threads = threads,)))
+        warm = no_warmup ? "nowarm" : repr(merge(rungs[1], (threads = threads,)))
         println(@sprintf("[%s] %-14s %-6s %-40s ...", Dates.format(now(), "HH:MM:SS"), label, method, pstring(p))); flush(stdout)
         row = run_rung(method, problem, label, p, warm; limit, memgb, threads)
         append_row(row, label)
         println(@sprintf("    -> %s bound=%.10g total=%.2fs peak=%.2fGB blocks=%d max=%d rows=%d", row.status, row.bound,
                          row.total_s, row.peak_gb, row.n_psd_blocks, row.max_block, row.n_rows)); flush(stdout)
-        killed = row.status in ("TIME_LIMIT_WALL", "MEMORY_LIMIT", "TIME_LIMIT")
+        killed = row.status in ("TIME_LIMIT_WALL", "MEMORY_LIMIT", "MEMORY_MONITOR_ERROR", "TIME_LIMIT")
         if !isgood(row) && (killed || !keep_going)
             println("    ladder $label/$method stops: $(row.status)"); break
         end
@@ -144,7 +172,7 @@ function main(args)
         for (problem, label, rungs) in LADDERS
             isempty(sel) || label in sel || problem in sel || continue
             for m in methods
-                run_ladder(problem, label, rungs, m; limit = o["limit"], memgb = o["mem"], threads = o["threads"], from = o["from"], keep_going = o["keep-going"])
+                run_ladder(problem, label, rungs, m; limit = o["limit"], memgb = o["mem"], threads = o["threads"], from = o["from"], keep_going = o["keep-going"], no_warmup = get(o, "no-warmup", false))
             end
         end
     end

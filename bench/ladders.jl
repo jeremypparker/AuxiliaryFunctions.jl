@@ -28,6 +28,30 @@ const LADDERS = [
     # P8 aux-only: V constant in x (R has x-degree 2, so the Gram/row sizes stay small)
     ("lyapunov_hamiltonian", "le_ham_k1_aux", [(k = 1, degx = a, degz = b) for (a, b) in ((0, 2), (0, 4), (1, 2), (0, 6))]),
     ("lyapunov_hamiltonian", "le_ham_k2_aux", [(k = 2, degx = 0, degz = b) for b in (2,)]),
+    # P8 shifted-spectrum (metric) formulation, report 26: degx = x-degree of the metric U(x)
+    ("lyapunov_hamiltonian", "le_ham_k1_shift", [(k = 1, degx = a, degz = 0, formulation = :shifted) for a in (0, 2, 4)]),
+    ("lyapunov_hamiltonian", "le_ham_k2_shift", [(k = 2, degx = a, degz = 0, formulation = :shifted) for a in (0, 2)]),
+    ("lyapunov_hamiltonian", "le_ham_k3_shift", [(k = 3, degx = a, degz = 0, formulation = :shifted) for a in (0, 2)]),
+    ("lyapunov_hamiltonian", "le_ham_k1_shift_ball", [(k = 1, degx = a, degz = 0, formulation = :shifted, ball = true) for a in (0, 2)]),
+    ("lyapunov_hamiltonian", "le_ham_k23_shift_ball", [(k = k, degx = 0, degz = 0, formulation = :shifted, ball = true) for k in (2, 3)]),
+    ("lyapunov_hamiltonian", "le_ham_shift_proj", [(k = k, degx = 0, degz = 0, formulation = :shifted, proj = true) for k in (1, 2, 3)]),
+    ("lyapunov_hamiltonian", "le_ham_shift_mball", [(k = k, degx = 2, degz = 0, formulation = :shifted, mball = true) for k in (1, 2, 3)]),
+    # SCS (first-order, no dense Schur complement) for the rungs MOSEK cannot hold in 7 GB; the cheap first rung is the warm-up
+    ("lyapunov_hamiltonian", "le_ham_shift_scs", [(k = 1, degx = 0, degz = 0, formulation = :shifted, proj = true, solver = :scs),
+        (k = 2, degx = 2, degz = 0, formulation = :shifted, mball = true, solver = :scs),
+        (k = 3, degx = 2, degz = 0, formulation = :shifted, mball = true, solver = :scs),
+        (k = 1, degx = 4, degz = 0, formulation = :shifted, mball = true, solver = :scs)]),
+    ("lyapunov_hamiltonian", "le_ham_k23_shift_full", [(k = k, degx = 0, degz = 0, formulation = :shifted, sub = :full) for k in (2, 3)]),
+    ("lyapunov_hamiltonian", "p8_trace_constant", [(k = 2, degx = 0, degz = 0, formulation = :trace, rounds = 5)]),
+    ("lyapunov_hamiltonian", "p8_trace_coboundary", [(k = 2, degx = 0, degz = 0, formulation = :trace, rounds = 5, vdeg = 2)]),
+    ("lyapunov_hamiltonian", "p8_trace_quadratic", [(k = 2, degx = 2, degz = 0, formulation = :trace, rounds = 3, vdeg = 2)]),
+    ("lyapunov_hamiltonian", "p8_shift_quadratic", [(k = 1, degx = 2, degz = 0, formulation = :shifted, mball = true, beta = 0.825)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_q", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :q, mball = true, beta = 0.82)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_mixed", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :mixed_q, mball = true, beta = 0.80)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_scs", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :mixed_q, mball = true, beta = beta, solver = :scs, eps = 1e-6, warm_beta = 0.85, max_iters = 6000) for beta in (0.82, 0.76, 0.70, 0.64)]),
+    ("lyapunov_hamiltonian", "p8_trace_seed", [(k = 2, degx = 2, degz = 0, formulation = :trace, rounds = 2, vdeg = 2, seed_beta = 0.86)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_qp", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :mixed_qp, mball = true, beta = 0.80)]),
+    ("lyapunov_hamiltonian", "p8_trace_seed_target", [(k = 2, degx = 2, degz = 0, formulation = :trace, rounds = 1, vdeg = 2, seed_beta = 0.86, trace_target = target) for target in (1.8, 1.65)]),
     # P8: generic 3-dof Hamiltonian at E = 3; repo's (degx, degz) grid, k = 1, 2, 3 (sums of top k LEs)
     [("lyapunov_hamiltonian", "le_ham_k$k", [(k = k, degx = a, degz = b) for (a, b) in
         ((2, 0), (2, 2), (4, 0), (4, 2), (4, 4), (6, 2))]) for k in (1, 2, 3)]...,

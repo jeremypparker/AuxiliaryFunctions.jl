@@ -109,6 +109,14 @@ function additive_compound(J::AbstractMatrix{KnownPoly}, k::Int)
     return A, S
 end
 
+"(A, subsets, k): the cocycle generator of a fibre kind given the Jacobian J (`Subbundle`: shifted.jl)."
+function fibre_cocycle(kind::Union{Tangent,Compound}, J::AbstractMatrix{KnownPoly})
+    k = kind isa Compound ? kind.k : 1
+    1 <= k <= size(J, 1) || throw(ArgumentError("compound order k = $k out of range"))
+    A, S = k == 1 ? (J, [[i] for i in 1:size(J, 1)]) : additive_compound(J, k)
+    return A, S, k
+end
+
 function _jacobian(dyn::AbstractDynamics, states::Vector{Int})
     return [KnownPoly(_pderiv(component(dyn, i), j)) for i in states, j in states]
 end
@@ -130,9 +138,7 @@ function fibre!(m, kind::FibreKind; domain = nothing, name::Symbol = :z)
     states = [v.index for v in kind.x]
     all(i -> 1 <= i <= p.nstates, states) || throw(ArgumentError("fibre base variables must be state variables"))
     J = _jacobian(p.dynamics, states)
-    k = kind isa Compound ? kind.k : 1
-    1 <= k <= length(states) || throw(ArgumentError("compound order k = $k out of range"))
-    A, S = k == 1 ? (J, [[i] for i in eachindex(states)]) : additive_compound(J, k)
+    A, S, k = fibre_cocycle(kind, J)
     projective = domain isa ProjectiveSphere
     domain === nothing || projective || throw(ArgumentError("unknown fibre domain $domain"))
     vs = add_variables!(p, size(A, 1), name)

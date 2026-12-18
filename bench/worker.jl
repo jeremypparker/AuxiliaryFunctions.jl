@@ -3,8 +3,8 @@
 # and writes repr(row) to <outfile>.
 method, problem, pstr, warm, outfile = ARGS
 params = eval(Meta.parse(pstr))
-mdir = method == "aux" ? "auxfn" : method          # `aux` is a reserved name on Windows
-script = joinpath(@__DIR__, "..", "examples", mdir, problem * ".jl")
+include(joinpath(@__DIR__, "driver_path.jl"))
+script = driver_path(method, problem)
 include(script)
 runner = method == "naive" ? :run_naive : :run_aux
 f = getfield(Main, runner)
@@ -29,7 +29,7 @@ row = merge(row, (peak_gb = max(row.peak_gb, Sys.maxrss() / 2^30),))
 # validity against reference values that every valid bound must respect
 try
     # driver-only keys (aux LE drivers: ansatz, tangent, tol, ball, pweight, scale) are not constructor keywords
-    kw = Base.structdiff(params, NamedTuple{(:time_limit, :threads, :lo, :hi, :rtol, :ansatz, :tangent, :tol, :ball, :pweight, :scale)})
+    kw = Base.structdiff(params, NamedTuple{(:time_limit, :threads, :lo, :hi, :rtol, :ansatz, :tangent, :tol, :ball, :pweight, :scale, :formulation, :sub, :xdeg, :cap, :proj, :mball, :solver, :eps, :metric_support, :beta, :rounds, :vdeg, :warm_beta, :max_iters, :seed_beta, :trace_target)})
     P = Base.invokelatest(getfield(Main, Symbol(problem)); kw...)
     msg = Base.invokelatest(ref_check, P, row.bound)
     isempty(msg) || (global row = merge(row, (notes = msg * "; " * row.notes,)))
