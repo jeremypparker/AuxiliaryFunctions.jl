@@ -1,0 +1,14 @@
+RESULT obs=diffsq degree=2 n=6 bound=40.333333501048436 status=OPTIMAL seconds=37.48 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=10 bound=44.39330363504168 status=OPTIMAL seconds=0.03 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=12 bound=44.08333337289085 status=OPTIMAL seconds=0.04 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=14 bound=44.26041158250808 status=OPTIMAL seconds=0.11 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=18 bound=44.65232188605035 status=OPTIMAL seconds=0.03 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=20 bound=44.79528404366709 status=OPTIMAL seconds=0.03 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=22 bound=45.20672004845388 status=OPTIMAL seconds=0.03 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=24 bound=44.87500733418675 status=OPTIMAL seconds=0.04 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=26 bound=45.00715282868761 status=OPTIMAL seconds=0.05 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=28 bound=45.11033367713435 status=OPTIMAL seconds=0.03 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=30 bound=44.99290458923573 status=OPTIMAL seconds=0.04 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=36 bound=45.06568895778107 status=OPTIMAL seconds=0.04 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=40 bound=45.10758680513815 status=OPTIMAL seconds=0.05 peak_gb=0.95 max_block=2
+RESULT obs=diffsq degree=2 n=48 bound=45.150663289200104 status=OPTIMAL seconds=0.06 peak_gb=0.95 max_block=2

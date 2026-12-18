@@ -90,3 +90,14 @@ function replay_flux_points(fc, z, n; F = fc.F, npts = 2, R = 50, rng = Mersenne
     end
     worst
 end
+
+# ---- the package's own exact Lie kernel (src/core/dynamics.jl), for cross-checks ----------------
+import AuxiliaryFunctions
+const AFX = AuxiliaryFunctions
+"Lie derivative of a problem-format polynomial by AuxiliaryFunctions' compiled exact QuadKernel."
+function pkg_lie(p, dyn)
+    d = AFX.QuadraticDynamics(dyn.c, dyn.L, dyn.B; n = dyn.n)
+    K = AFX.to_kernel(d, AFX.QQ, AFX.KMono)
+    q = AFX.lie(K, AFX.polynomial([(c, m) for (m, c) in p]).p)
+    canon([sort!(collect(Int, AFX.indices(m))) => c for (m, c) in q.terms])
+end

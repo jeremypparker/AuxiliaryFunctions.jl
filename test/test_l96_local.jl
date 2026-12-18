@@ -28,6 +28,8 @@ ringpoly(p::LS.Poly, n) = to_ring(p, n)
             U = z[m.Uh] + (n - length(m.I)) * z[m.a] * 64 // 4
             V = padd(sumsq(1:n; c = z[m.a] // 2), to_ring(LS.aeval(m.v, z), n))
             ringR = padd(constpoly(U), [[1, 1] => -1], pscale(lie(V, ring_dyn(n; scaled = false)), -1))
+            # the package's own compiled exact Lie kernel agrees with the problem-format one
+            @test iszeropoly(psub(lie(V, ring_dyn(n; scaled = false)), pkg_lie(V, ring_dyn(n; scaled = false))))
             head = to_ring(LS.aeval(m.P.cons[1].R, z), n)
             ext = [i for i in 1:n if !(i in [ringsite(k, n) for k in m.I])]
             completion = canon(vcat([[i, i] => z[m.a] for i in ext], [[i] => -8z[m.a] for i in ext],

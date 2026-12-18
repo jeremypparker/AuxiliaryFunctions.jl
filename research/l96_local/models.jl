@@ -180,3 +180,116 @@ function defect_sensor(n; wb = 1, bdeg = 2, Wh = collect(-2:2), hdeg = 1, gdeg =
     P.obj[Uh] = 1; P.obj[c] = Q(n - nH)
     (; P, Uh, c, vb, j, vh, gp, rb, Rh, H, nH, n, F, dyn, scale = dyn.scale)
 end
+
+"""
+    flux_sensor_cert(phi; w, vdeg, gdeg = 2, λdeg = 2gdeg − 2)
+
+Spatial flux certificate with the global sensors ε = E/n, μ = Σy/n:
+V = n g(ε) + n⁻¹ Σ_i S^i v ... (normalised per site: V/n = g(ε) + n⁻¹Σ S^i v). Window residual
+  r = U − φ + g'(ε)(y_0² − γ y_0) + λ1(ε,μ)(y_0² − 2ε) + λ2(ε,μ)(y_0 − μ) − L_f v + j − S j
+SOS on {ε ≥ 0, 2ε − μ² ≥ 0}. Summation over the ring kills j − Sj and both multiplier sums, leaving
+n(U − Φ − L_f(V/n)) with V/n = g(E/n) + n⁻¹ Σ S^i v — one bounded problem for every n.
+"""
+function flux_sensor_cert(phi::LS.Poly; w, vdeg, gdeg = 2, F = 8, scaled = true, λdeg = 2 * gdeg - 2,
+                          jdeg = vdeg + 1, hw = 0)
+    dyn = LS.l96dyn(F; scaled); γ = dyn.γ
+    M = LS.DModel()
+    U = LS.newvar!(M, "U")
+    gp = LS.APoly()
+    for k in 1:gdeg
+        z = LS.newvar!(M, "g$k")
+        LS.aadd!(gp, LS.avar(LS.Poly(fill(EPS, k - 1) => k), z))
+    end
+    sens = [EPS, MU]
+    # optional general mean-field part n·h(ε, μ) (weighted degree ≤ hw, terms containing μ only; the
+    # pure-ε part is g): contributes per site h_ε (−y² + γy)·(−1) ... handled as below
+    hε, hμ = LS.APoly(), LS.APoly()
+    if hw > 0
+        hmon = filter(m -> MU in m, LS.wmonomials(sens, hw, sensor_weight))
+        h, _ = LS.generic!(M, hmon, "h")
+        hε = LS.amap(p -> LS.pderiv(p, EPS), h); hμ = LS.amap(p -> LS.pderiv(p, MU), h)
+    end
+    λ1 = LS.generic!(M, LS.wmonomials(sens, λdeg, sensor_weight), "λ1")[1]
+    λ2 = LS.generic!(M, LS.wmonomials(sens, λdeg + 1, sensor_weight), "λ2")[1]
+    v = vdeg == 0 ? LS.APoly() : LS.generic!(M, LS.monomials(sites(0, w - 1), 1:vdeg), "v")[1]
+    j = LS.generic!(M, LS.monomials(sites(-2, w - 1), 1:jdeg), "j")[1]
+    r = LS.aadd(LS.avar(LS.constp(1), U), LS.aconst(LS.pscale(phi, -1)),
+                LS.amul(gp, LS.Poly([0, 0] => 1, [0] => -γ)),
+                LS.amul(λ1, LS.Poly([0, 0] => 1, [EPS] => -2)), LS.amul(λ2, LS.Poly([0] => 1, [MU] => -1)),
+                LS.ascale(LS.alie(v, dyn), -1), j, LS.ascale(LS.ashift(j, 1), -1))
+    # −L_f[n h] per site: h_ε (y_0² − γ y_0) − h_μ f_0(y)
+    hw > 0 && LS.aadd!(r, LS.aadd(LS.amul(hε, LS.Poly([0, 0] => 1, [0] => -γ)), LS.ascale(LS.amul(hμ, LS.l96f(0, dyn)), -1)))
+    locs = [LS.Localiser(LS.Poly([EPS] => 1), 1), LS.Localiser(LS.Poly([EPS] => 2, [MU, MU] => -1), 1)]
+    P = LS.SOSProblem(M)
+    LS.addsos!(P, "window", r; locs, weight = sensor_weight)
+    P.obj[U] = 1
+    (; P, U, v, j, r, gp, w, vdeg, F, phi, dyn, scale = dyn.scale)
+end
+
+# =========================================================================================
+# 5. Mean-field sensors: translation-invariant quadratic correlation sums
+# =========================================================================================
+# Sensors: ε = (1/n)Σ y_i²/2, μ = (1/n)Σ y_i, C_a = (1/n)Σ y_i y_{i+a} (a = 1..A). Local densities
+# d_ε = y_0²/2, d_μ = y_0, d_a = y_0 y_a. V = n·h(sensors) + Σ_i S^i v. Since L_f(n·s) = Σ_i S^i L_f d_s,
+#   −L_f(n h) = −Σ_i Σ_s h_s(sensors) S^i L_f d_s        (local, with global coefficients),
+# and the identities Σ_i (S^i d_s − s) = 0 admit multipliers λ_s(sensors). Window residual
+#   r = U − φ − Σ_s h_s L_f d_s + Σ_s λ_s (d_s − s) − L_f v + j − S j
+# must be ≥ 0 on a semialgebraic superset of the sensor image: ε ≥ 0, 2ε − μ² ≥ 0, 2ε ± C_a ≥ 0.
+const CBASE = 1_000_000_100
+csens(a) = CBASE + a
+mf_weight(k) = (k == EPS || (k > CBASE && k <= CBASE + 50)) ? 2 : 1
+function mf_sensors(A)
+    S = [EPS, MU, (csens(a) for a in 1:A)...]
+    dens = Dict(EPS => LS.Poly([0, 0] => 1 // 2), MU => LS.Poly([0] => 1))
+    for a in 1:A; dens[csens(a)] = LS.Poly(sort([0, a]) => 1); end
+    S, dens
+end
+function mf_locs(A)
+    L = [LS.Localiser(LS.Poly([EPS] => 1), 1), LS.Localiser(LS.Poly([EPS] => 2, [MU, MU] => -1), 1)]
+    for a in 1:A, sg in (1, -1)
+        push!(L, LS.Localiser(LS.Poly([EPS] => 2, [csens(a)] => sg), 1))
+    end
+    L
+end
+"Add n·h(sensors) Lie terms and multiplier terms for one site i to APoly R."
+function mf_site_terms!(R, hgrad, λ, dens, dyn, i)
+    for (s, hs) in hgrad
+        LS.aadd!(R, LS.amul(hs, LS.shiftp(LS.lie(dens[s], dyn), i)), -1)
+    end
+    for (s, λs) in λ
+        LS.aadd!(R, LS.amul(λs, LS.padd(LS.shiftp(dens[s], i), LS.Poly([s] => -1))))
+    end
+    R
+end
+function mf_parts!(M, A, hw, λw)
+    S, dens = mf_sensors(A)
+    h, _ = LS.generic!(M, filter(!isempty, LS.wmonomials(S, hw, mf_weight)), "h")
+    hgrad = Dict(s => LS.amap(p -> LS.pderiv(p, s), h) for s in S)
+    λ = Dict(s => LS.generic!(M, LS.wmonomials(S, λw - mf_weight(s), mf_weight), "λ$s")[1] for s in S)
+    S, dens, h, hgrad, λ
+end
+
+"""
+    flux_mf_cert(phi; w, vdeg, A = 2, hw = 3, λw = 4)
+
+Spatial flux certificate with mean-field sensors (see above). One bounded SDP valid for every n ≥ 4.
+"""
+function flux_mf_cert(phi::LS.Poly; w, vdeg, A = 2, hw = 3, λw = 4, F = 8, scaled = true, jdeg = max(vdeg + 1, 3),
+                      jsens = false)
+    dyn = LS.l96dyn(F; scaled)
+    M = LS.DModel()
+    U = LS.newvar!(M, "U")
+    S, dens, h, hgrad, λ = mf_parts!(M, A, hw, λw)
+    v = vdeg == 0 ? LS.APoly() : LS.generic!(M, LS.monomials(sites(0, w - 1), 1:vdeg), "v")[1]
+    js = sites(-2, max(w, A + 1) - 1)
+    # the flux is never differentiated, so it may carry global sensor coefficients (jsens = true)
+    jmon = jsens ? filter(m -> any(LS.issite, m), LS.wmonomials(vcat(js, S), jdeg, mf_weight)) : LS.monomials(js, 1:jdeg)
+    j = LS.generic!(M, jmon, "j")[1]
+    r = LS.aadd(LS.avar(LS.constp(1), U), LS.aconst(LS.pscale(phi, -1)), LS.ascale(LS.alie(v, dyn), -1),
+                j, LS.ascale(LS.ashift(j, 1), -1))
+    mf_site_terms!(r, hgrad, λ, dens, dyn, 0)
+    P = LS.SOSProblem(M)
+    LS.addsos!(P, "window", r; locs = mf_locs(A), weight = mf_weight)
+    P.obj[U] = 1
+    (; P, U, v, j, r, h, A, w, vdeg, F, phi, dyn, scale = dyn.scale)
+end
