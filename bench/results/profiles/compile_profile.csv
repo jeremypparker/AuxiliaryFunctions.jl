@@ -1,0 +1,7 @@
+tag,problem,params,status,build_s,passes_s,cancellation_s,lower_s,peak_gb,wall_s
+after,kolmogorov,"(kx=12,ky=12,degree=2)",ok,31.8,6.5,5.7,4.19,1.4,47.2
+after,kolmogorov,"(kx=16,ky=16,degree=2)",ok,77.94,57.83,56.71,6.48,3.41,148.0
+after,kolmogorov,"(kx=20,ky=20,degree=2)",MEMORY_LIMIT,,,,,7.01,139.6
+after,lorenz96,"(n=48,degree=4)",ok,24.94,2.44,0.96,8.37,1.13,40.9
+after,lorenz96,"(n=64,degree=4)",ok,25.66,3.47,1.71,17.94,1.85,50.9
+after,lorenz96,"(n=96,degree=4)",ok,43.45,9.81,7.42,68.38,5.82,126.6
