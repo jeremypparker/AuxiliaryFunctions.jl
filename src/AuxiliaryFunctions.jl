@@ -54,12 +54,14 @@ include("passes/param_faces.jl")
 include("lower.jl")
 include("compile.jl")
 include("rescale.jl")
+include("replay.jl")
 include("macros.jl")
 include("check.jl")
 include("quasiconvex.jl")
 
 # modelling API
 export AuxModel, state!, time!, auxfunction!, condition!, symmetry!, set_passes!
+export replay_dropped, dropped_rows_ok
 export QuadraticDynamics, PolyDynamics, SignedPerm, SignSymmetry
 export Poly, Span, Bernstein, ⊕, ⊗
 export Lie, ∂t, at

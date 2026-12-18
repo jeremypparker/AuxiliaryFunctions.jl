@@ -14,9 +14,13 @@
     minimize_parameter!(m, β, t; lo, hi, rtol = 1e-4, maxsolves = 40, check = true, verbose = false)
 
 Smallest β (to relative accuracy `rtol`) at which the margin problem
-`max t` has t > 0 and (if `check`) `check_certificate` is trusted. The
-objective must already be `Max t`. Returns `(value, lo, t, check, nsolves, trail)`;
-`value = NaN` if no feasible β ≤ 2^8·hi was found.
+`max t` has t > 0 and (if `check`) the `check_certificate` screen passes. The
+objective must already be `Max t`. Returns `(value, feasible, lo, t, check, nsolves, trail)`:
+`value` is the best *checked feasible* endpoint (`feasible = true`), `value = NaN` if no
+feasible β ≤ 2^8·hi was found. Each trail probe has an `outcome`: `:feasible`
+(t > 0 and screened), `:margin_nonpositive` (t ≤ 0) or `:unknown` (no solution, or
+t > 0 that failed the screen); neither of the last two proves infeasibility, they only
+move the lower end of the search bracket.
 """
 function minimize_parameter!(m, β::JuMP.VariableRef, t::JuMP.VariableRef; lo::Real, hi::Real, rtol::Real = 1e-4,
         maxsolves::Int = 40, check::Bool = true, verbose::Bool = false, cap::Real = Inf)
@@ -33,11 +37,12 @@ function minimize_parameter!(m, β::JuMP.VariableRef, t::JuMP.VariableRef; lo::R
         chk = (check && JuMP.has_values(m)) ? check_certificate(m) : nothing
         # with the a-posteriori check, the check decides (a stalled solve whose iterate passes it is a
         # valid certificate); without it, require an OPTIMAL/ALMOST_OPTIMAL status
-        feas = tv > 0 && (chk === nothing ? okst : chk.trusted)
-        r = (β = Float64(b), t = Float64(tv), status = string(st), feasible = feas,
-            trusted = chk === nothing ? missing : chk.trusted, chk = chk)
+        feas = tv > 0 && (chk === nothing ? okst : chk.screened)
+        outcome = feas ? :feasible : (isfinite(tv) && tv <= 0) ? :margin_nonpositive : :unknown
+        r = (β = Float64(b), t = Float64(tv), status = string(st), feasible = feas, outcome = outcome,
+            screened = chk === nothing ? missing : chk.screened, chk = chk)
         push!(trail, r)
-        verbose && @info "probe" r.β r.t r.status r.feasible r.trusted
+        verbose && @info "probe" r.β r.t r.status r.outcome
         return r
     end
     if !isfinite(cap)             # read a cap `t ≤ c` from the model, if any
@@ -56,7 +61,7 @@ function minimize_parameter!(m, β::JuMP.VariableRef, t::JuMP.VariableRef; lo::R
         lo = hi; hi *= 2; k += 1
         rh = probe(hi)
     end
-    rh.feasible || return (value = NaN, lo = lo, t = NaN, check = rh.chk, nsolves = length(trail), trail = trail)
+    rh.feasible || return (value = NaN, feasible = false, lo = lo, t = NaN, check = rh.chk, nsolves = length(trail), trail = trail)
     rl = probe(lo)
     while rl.feasible && length(trail) < maxsolves
         hi = lo; rh = rl
@@ -89,5 +94,5 @@ function minimize_parameter!(m, β::JuMP.VariableRef, t::JuMP.VariableRef; lo::R
             lo = b; rl = r; side = -1
         end
     end
-    return (value = hi, lo = lo, t = rh.t, check = rh.chk, nsolves = length(trail), trail = trail)
+    return (value = hi, feasible = rh.feasible, lo = lo, t = rh.t, check = rh.chk, nsolves = length(trail), trail = trail)
 end

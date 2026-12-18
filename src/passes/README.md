@@ -173,7 +173,22 @@ fields; the 2-, 4- and 5-argument (`ncomp`) constructors set `F = nothing`, and
 | row equilibration × Parameter rows | the per-row power-of-two factor is applied to the base and parameter parts recorded for `refresh_bilinear!` (`MOI.MultirowChange` / `VectorConstantChange`) |
 | rescale-and-retry (`relower!`) × `post_lower!` | `unlower!` deletes the margin normalisation; `post_lower!` re-adds it on the new Gram variables; `ParamFaces` act on user variables and are applied once; the bilinear elimination is rebuilt (already-deleted coupling constraints are skipped). `rescale!` maps face bases `F ← F·diag(2^{u·β})`. Retry is **off by default** when a Gram margin or bilinear coupling is present (those drivers search on t and `check_certificate`, not on the status); set `aux(m).options[:rescale_retries]` to enable |
 | Cancellation × row transforms | Cancellation works on `c.A` after `C ← R·C, A ← R·A`, so its kernel is that of the transformed rows (no extra handling needed) |
-| `check_certificate` × orbit rows | not checked (note in `notes`; never `trusted`) |
+| `check_certificate` × orbit rows | not covered: listed in `coverage.skipped`, so `screened` is false |
+
+## Soundness guards (review 28 §A3)
+
+* **Dropped rows.** `lower!` drops rows dependent *mod p*; that does not certify
+  rational dependence. Dropped rows are stored (with their parameter parts) and
+  `replay_dropped(m)` re-evaluates them after every solve (in the optimize hook, so
+  also after parameter updates). A violated row triggers a re-lowering with every
+  row kept (`ir.options[:drop_dependent_rows] = false`).
+* **Forced zeros.** A rational face basis that vanishes at y = a + b√s also vanishes
+  at its conjugate, so `ForcedZeros` uses an irrational zero only when the conjugate
+  is admissible for that block too (localisers ≥ 0, and > 0 for a localiser block);
+  otherwise the zero is skipped (`skipped_conj` in the log).
+* **`check_certificate`** returns `screened` (not `trusted`) and `coverage`; it
+  solves one joint correction over all covered conditions (shared V), and
+  `screened` requires full coverage.
 
 ## Useful helpers
 

@@ -9,7 +9,7 @@
 #     search re-solves without rebuilding;
 #   * the margin problem (max t, every Gram block ⪰ t·I, Σ tr = Σ dim) replaces feasibility
 #     bisection; every probe is checked a posteriori (BigFloat residual, Gram eigenvalues,
-#     absorbability) and only trusted probes count.
+#     absorbability) and only screened probes count.
 # Exact conditioning transformations (all congruences / changes of units):
 #   * time rescaling f → f/2^k (B → B/4^k): coefficients O(1) (`tscale`, log2);
 #   * w-basis power-of-two scaling (Q → DQD) from the size of Lie(Lie(w));
@@ -147,15 +147,18 @@ function run_aux(params::NamedTuple)
     r = best.r; m = best.m
     c = r.check
     C = r.value * s2
-    bound = isnan(C) ? NaN : P.period_from_C(C)
-    chk = c === nothing ? "" : "check: trusted=$(c.trusted) resid=$(round(c.resid_inf; sigdigits = 3)) " *
+    # report only the best *checked feasible* endpoint: a finite C from the search is not by
+    # itself a solved problem (unknown probes and failed screens never prove infeasibility)
+    ok = !isnan(C) && r.feasible && c !== nothing && c.screened
+    bound = ok ? P.period_from_C(C) : NaN
+    chk = c === nothing ? "" : "check: screened=$(c.screened) coverage=$(c.coverage.checked)/$(c.coverage.total) resid=$(round(c.resid_inf; sigdigits = 3)) " *
         "λmin(Gram)=$(round(c.min_eig_gram; sigdigits = 3)) λmin(Q)=$(round(c.min_eig_param; sigdigits = 3)) " *
         "absorb=$(round(c.absorb_ratio; sigdigits = 3))"
-    trail = join(["$(round(p.β * s2; sigdigits = 7)):$(p.feasible ? "ok" : "no")($(round(p.t; sigdigits = 3))):$(p.status[1:min(4,end)])" for p in r.trail], " ")
+    trail = join(["$(round(p.β * s2; sigdigits = 7)):$(p.outcome == :feasible ? "ok" : p.outcome == :unknown ? "unknown" : "no")($(round(p.t; sigdigits = 3))):$(p.status[1:min(4,end)])" for p in r.trail], " ")
     row = aux_row(P, params, m, bound, build, solve;
-        notes = "least certified C=$(round(C; sigdigits = 8)) (not certified at $(round(r.lo * s2; sigdigits = 8))); " *
+        notes = "least screened-feasible C=$(round(C; sigdigits = 8)) (no screened certificate found at $(round(r.lo * s2; sigdigits = 8))); " *
                 "$nsolves solves; time f/2^$k; continuation " * join(phases, " ") * "; " * chk * "; trail=" * trail)
-    return merge(row, (status = isnan(C) ? "FAILED" : "OPTIMAL", C = C, trusted = c === nothing ? false : c.trusted,
+    return merge(row, (status = ok ? "SCREENED_FEASIBLE" : "NO_SCREENED_POINT", C = ok ? C : NaN, screened = ok,
         resid = c === nothing ? NaN : c.resid_inf, min_eig_gram = c === nothing ? NaN : c.min_eig_gram,
         min_eig_Q = c === nothing ? NaN : c.min_eig_param))
 end

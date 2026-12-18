@@ -168,18 +168,18 @@ model (`unlower!`, `rescale!`, `lower!`, `post_lower!`). Parameter-row refresh
 data, the Gram-margin normalisation and forced-zero face bases follow the new
 scaling; user PSD faces (`ParamFaces`) live on user variables and are kept.
 """
-function relower!(m::JuMP.Model, u::Vector{Int}; reason::AbstractString = "")
+function relower!(m::JuMP.Model, u::Vector{Int}; reason::AbstractString = "", pass::AbstractString = "RescaleRetry")
     p = aux(m)
     cp = p.compiled
     cp === nothing && throw(ArgumentError("model not compiled"))
     unlower!(m, cp)
     GC.gc()                     # release the stalled solver copy before re-lowering
-    rescale!(cp.ir, u)
+    any(!iszero, u) && rescale!(cp.ir, u)      # u = 0: re-lower only (no column re-balancing)
     t0 = time_ns()
     z, Hf, lowered, tl = lower!(m, cp.ir)
     post_lower!(m, cp.ir, lowered)
     p.compiled = CompiledProblem(cp.ir, z, Hf, lowered, cp.build_seconds, cp.lower_seconds + tl, cp.coefftype)
-    log!(cp.ir, "RescaleRetry", (time_ns() - t0) / 1e9,
+    log!(cp.ir, pass, (time_ns() - t0) / 1e9,
         (isempty(reason) ? "" : "after $(reason): ") * "extra log2 scales in [$(minimum(u)), $(maximum(u))]";
         scales = u, status = reason)
     return p.compiled

@@ -297,6 +297,10 @@ function _eval_rows(basis, pts)
     return rows
 end
 
+_isrational(y::AbstractVector{QExt}) = all(v -> iszero(v.b), y)
+"Galois conjugate a − b√s of each coordinate."
+_conjugate(y::AbstractVector{QExt}) = [QExt(v.a, -v.b, v.s) for v in y]
+
 "Exact kernel basis F (k × n) of the rows, pivots on the columns in `order` first."
 function _face_basis(rows, n, order, ::Type{T}) where {T}
     E = reduce(vcat, [permutedims(r[order]) for r in rows])   # columns in pivot-preference order
@@ -337,7 +341,7 @@ function run_pass!(p::ForcedZeros, ir::ProblemIR{T,B}) where {T,B}
             cands = reduce(vcat, [_candidates(ir, h) for h in hints]; init = Vector{QExt}[])
             u = get(ir.options, :scales, nothing)
             npts = 0
-            restricted = 0; dropped_dims = 0
+            restricted = 0; dropped_dims = 0; skipped_conj = 0
             accepted = Vector{QExt}[]
             for c in ir.conditions
                 (c.sense == :ge && !isempty(c.blocks)) || continue
@@ -363,7 +367,14 @@ function run_pass!(p::ForcedZeros, ir::ProblemIR{T,B}) where {T,B}
                 for (bi, b) in enumerate(c.blocks)
                     b.F === nothing || continue
                     length(b.basis) > p.maxbasis && continue
-                    yb = b.localiser == 0 ? ys : [y for y in ys if sign(evaluate_q(c.localisers[b.localiser], y)) > 0]
+                    # the localiser of this block must be positive at the zero (σ_j g_j(y) = 0 forces σ_j(y) = 0
+                    # only where g_j(y) > 0). A rational face basis vanishing at y = a + b√s also vanishes at
+                    # its conjugate, so an irrational zero is used only if the conjugate is admissible too.
+                    blk_ok(y) = (b.localiser == 0 || sign(evaluate_q(c.localisers[b.localiser], y)) > 0) &&
+                                !any(g -> sign(evaluate_q(g, y)) < 0, c.localisers)
+                    yb = [y for y in ys if blk_ok(y) && (_isrational(y) || blk_ok(_conjugate(y)))]
+                    nconj = count(y -> blk_ok(y) && !_isrational(y) && !blk_ok(_conjugate(y)), ys)
+                    nconj > 0 && (skipped_conj += nconj)
                     isempty(yb) && continue
                     rows = _eval_rows(b.basis, yb)
                     order = sortperm(b.basis; by = m -> (degree(m), m))
@@ -384,8 +395,9 @@ function run_pass!(p::ForcedZeros, ir::ProblemIR{T,B}) where {T,B}
                 end
                 c.info[:forced_zeros] = ys
             end
-            ("$(length(cands)) candidates, $npts forced zeros; $restricted blocks restricted (−$dropped_dims dims)",
-                (; npoints = npts, points = accepted, ncandidates = length(cands), restricted, dropped_dims))
+            ("$(length(cands)) candidates, $npts forced zeros; $restricted blocks restricted (−$dropped_dims dims)" *
+                (skipped_conj > 0 ? "; $skipped_conj irrational zeros skipped (conjugate outside the domain)" : ""),
+                (; npoints = npts, points = accepted, ncandidates = length(cands), restricted, dropped_dims, skipped_conj))
         end
     end
 end

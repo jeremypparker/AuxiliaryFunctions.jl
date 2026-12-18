@@ -152,9 +152,10 @@ end
     m, B, t = small_period_model(3000.0)
     optimize!(m)
     chk = check_certificate(m)
-    @test haskey(chk, :trusted) && haskey(chk, :resid_inf) && haskey(chk, :min_eig_gram) && haskey(chk, :min_eig_param)
-    has_values(m) && @test chk.trusted == (chk.min_eig_gram > 0 && chk.absorb_ratio < 1 && isempty(chk.notes))
+    @test haskey(chk, :screened) && haskey(chk, :coverage) && haskey(chk, :resid_inf) && haskey(chk, :min_eig_gram) && haskey(chk, :min_eig_param)
+    has_values(m) && @test chk.screened == (chk.min_eig_gram > 0 && chk.absorb_ratio < 1 && isempty(chk.notes))
+    has_values(m) && @test chk.coverage.checked == chk.coverage.total == 1
     set_parameter_value(B, 1.0)            # far below any period threshold
     optimize!(m)
-    @test !check_certificate(m).trusted
+    @test !check_certificate(m).screened
 end

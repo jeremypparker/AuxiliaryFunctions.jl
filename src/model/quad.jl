@@ -331,7 +331,25 @@ function _param_split(E::BilinearElimination{T}, c::ConditionIR) where {T}
 end
 
 function _record_param_rows!(model, E::BilinearElimination, c::ConditionIR, Apar, rowid, kept, zidx, cref,
-        rowscale::AbstractVector{Float64} = ones(length(kept)))
+        rowscale::AbstractVector{Float64} = ones(length(kept)); dropped = Int[], drec = nothing)
+    # parameter parts of dropped rows, for their replay at the current parameter values
+    if drec !== nothing
+        dpos = Dict(r => i for (i, r) in enumerate(dropped))
+        dposof(r) = (m = c.monos[r]; ri = get(rowid, m, 0); ri == 0 ? 0 : get(dpos, ri, 0))
+        for (ci, P) in Apar.pars, j in 1:size(P, 2), k in nzrange(P, j)
+            o = dposof(rowvals(P)[k]); o == 0 && continue
+            ent = get!(() -> Dict{Int,Any}(), drec.param, o)
+            if !haskey(ent, j)
+                b = 0.0
+                B = Apar.base
+                for kb in nzrange(B, j)
+                    rowvals(B)[kb] == rowvals(P)[k] && (b = Float64(nonzeros(B)[kb]))
+                end
+                ent[j] = (var = j == 1 ? nothing : zidx[j-1], base = b, pars = Tuple{Int,Float64}[])
+            end
+            push!(ent[j].pars, (ci, Float64(nonzeros(P)[k])))
+        end
+    end
     cref === nothing && return
     keptpos = Dict(r => i for (i, r) in enumerate(kept))
     pos(r) = (m = c.monos[r]; ri = get(rowid, m, 0); ri == 0 ? 0 : get(keptpos, ri, 0))

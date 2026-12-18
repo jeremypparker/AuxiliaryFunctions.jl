@@ -113,7 +113,7 @@ function run_rung(method, problem, label, params, warm; limit, memgb, threads)
     row
 end
 
-isgood(row) = row.status in ("OPTIMAL", "ALMOST_OPTIMAL") && !isnan(row.bound) && !occursin("REF-VIOLATION", string(row.notes))
+isgood(row) = row.status in ("OPTIMAL", "ALMOST_OPTIMAL", "SCREENED_FEASIBLE") && !isnan(row.bound) && !occursin("REF-VIOLATION", string(row.notes))
 
 function run_ladder(problem, label, rungs, method; limit, memgb, threads, from = "", keep_going = false)
     script = joinpath(@__DIR__, "..", "examples", method_dir(method), problem * ".jl")

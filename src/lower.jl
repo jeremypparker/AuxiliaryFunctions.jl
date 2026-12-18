@@ -10,7 +10,10 @@ struct LoweredCondition
     blocks::Vector{Int}
     grams::Vector{Any}                    # Symmetric{VariableRef} / VariableRef per block
     constraint::Any                       # JuMP ConstraintRef (or nothing)
+    dropped::Any                          # rows dropped as mod-p dependent, kept for replay (`replay_dropped`)
 end
+LoweredCondition(name, nrows, ndropped, blocks, grams, constraint) =
+    LoweredCondition(name, nrows, ndropped, blocks, grams, constraint, nothing)
 
 mutable struct CompiledProblem
     ir::Any                               # ProblemIR
@@ -202,7 +205,9 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         exact_idx = [r for r in 1:nr if !(r in inexact_rows)]
         keep = trues(nr)
         inconsistent = false
-        if !isempty(exact_idx)
+        # Dependence modulo p does not certify rational dependence: dropped rows are replayed on
+        # the solution (`replay_dropped`); `:drop_dependent_rows => false` keeps every row.
+        if !isempty(exact_idx) && get(ir.options, :drop_dependent_rows, true)
             k2, inconsistent = independent_rows(rowsP[exact_idx], nv + 1; constpos = nv + 1)
             keep[exact_idx] .= k2
         end
@@ -239,8 +244,17 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
             ci = MOI.add_constraint(JuMP.backend(model), f, MOI.Zeros(length(kept)))
             cref = JuMP.ConstraintRef(model, ci, JuMP.VectorShape())
         end
-        Apar === nothing || _record_param_rows!(model, elim, c, Apar, rowid, kept, zidx, cref, rsv)
-        push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref))
+        dropped = findall(!, keep)
+        drec = nothing
+        if !isempty(dropped)
+            # unscaled Float64 coefficients of the dropped rows (variable or `nothing` = constant)
+            drec = (rows = [[(rowvals(Mt)[k] == nv + 1 ? nothing : vars[rowvals(Mt)[k]], nonzeros(Mt)[k])
+                             for k in nzrange(Mt, r)] for r in dropped],
+                    monos = monos[dropped], param = Dict{Int,Any}())
+        end
+        Apar === nothing || _record_param_rows!(model, elim, c, Apar, rowid, kept, zidx, cref, rsv;
+            dropped = dropped, drec = drec)
+        push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref, drec))
     end
     return z, Hf, lowered, (time_ns() - t0) / 1e9
 end

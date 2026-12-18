@@ -33,6 +33,20 @@ function _aux_optimize_hook(m::JuMP.Model; kwargs...)
         relower!(m, u; reason = string(st))
         JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
     end
+    # rows dropped as dependent mod p must hold on the solution (src/replay.jl)
+    if JuMP.has_values(m)
+        rp = replay_dropped(m)
+        p.options[:dropped_replay] = rp
+        if !rp.ok
+            ir = p.compiled.ir
+            @warn "a row dropped as dependent mod p is violated ($(rp.worst), relative residual " *
+                  "$(round(rp.max_rel; sigdigits = 3))): re-lowering with every row kept"
+            ir.options[:drop_dependent_rows] = false
+            relower!(m, zeros(Int, ir.nvars); reason = "dropped-row replay", pass = "KeepDependentRows")
+            JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
+            p.options[:dropped_replay] = replay_dropped(m)
+        end
+    end
     return nothing
 end
 
