@@ -9,13 +9,13 @@
 include(joinpath(@__DIR__, "..", "problems", "lyapunov_hamiltonian.jl"))
 using DynamicPolynomials, SumOfSquares, MosekTools, JuMP, LinearAlgebra, Printf
 
-function trace_threshold_bound(k, c; E = 3, deg = 2, cert = 4, threads = 8)
+function trace_threshold_bound(k, c; E = 3, deg = 2, cert = 4, threads = 8, Pmat = nothing)
     P8 = lyapunov_hamiltonian(; k = 1, degx = 0, degz = 0, E)
     @polyvar q[1:3]
     x = [q; 0; 0; 0]
     topoly(t) = sum((Float64(cc) * prod(x[i] for i in mm; init = 1) for (mm, cc) in t); init = 0.0 * q[1])
     A = [topoly(P8.fibre.Df[i][j]) for i in 1:6, j in 1:6]
-    Pm = Diagonal([c, c, c, 1.0, 1.0, 1.0])
+    Pm = Pmat === nothing ? Diagonal([c, c, c, 1.0, 1.0, 1.0]) : Symmetric(Pmat)
     S = (A' * Pm + Pm * A) / 2
     Vq = topoly(P8.hamiltonian.V)
     dom = @set E - Vq >= 0
@@ -33,15 +33,42 @@ function trace_threshold_bound(k, c; E = 3, deg = 2, cert = 4, threads = 8)
     form(M) = sum(w[i] * M[i, j] * w[j] for i in 1:6, j in 1:6)
     @constraint(m, form(Y) >= 0, domain = dom, maxdegree = cert + 2)
     @constraint(m, form(Y - S + τ * Matrix(Pm)) >= 0, domain = dom, maxdegree = cert + 2)
-    @constraint(m, U - k * τ - sum(Y[i, i] / Pm[i, i] for i in 1:6) >= 0, domain = dom, maxdegree = cert)
+    @constraint(m, U - k * τ - tr(inv(Matrix(Pm)) * Y) >= 0, domain = dom, maxdegree = cert)
     @objective(m, Min, U)
     t = @elapsed optimize!(m)
     return (U = value(U), status = termination_status(m), seconds = t)
 end
 
+"""
+Optimal constant metric of the k = 1 shifted bound on {V(q) ≤ E}, computed in a separate process
+(AuxiliaryFunctions and DynamicPolynomials both export `polynomial`): (bound, 6×6 matrix).
+"""
+function shifted_constant_metric()
+    code = """
+        include(raw"$(joinpath(@__DIR__, "lyapunov_hamiltonian.jl"))")
+        P8 = lyapunov_hamiltonian(; k = 1, degx = 0, degz = 0)
+        setup, _ = ham_shifted_setup(P8, (proj = true,))
+        r = shifted_spectrum_bound(setup; optimizer = MosekTools.Optimizer, lo = 0.0, hi = 4.0)
+        Uv = value(AF.AuxFunctionRef(AF.aux(r.model).functions[1]))
+        M = zeros(6, 6)
+        for (idx, cc) in coefficients(Uv)
+            i, j = idx[1] - 6, idx[2] - 6
+            if i == j; M[i, i] += cc; else; M[i, j] += cc / 2; M[j, i] += cc / 2; end
+        end
+        println("RESULT ", repr((r.bound, M)))
+        """
+    out = read(`$(Base.julia_cmd()) --project=$(Base.active_project()) -e $code`, String)
+    return eval(Meta.parse(split(out, "RESULT ")[end]))
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
-    for k in (1, 2), c in (4.0, 6.0, 7.0, 8.0, 12.0)
+    for k in (1, 2), c in (7.0,)
         r = trace_threshold_bound(k, c)
         @printf("k=%d c=%.2f: U = %.5f  %s  %.1f s\n", k, c, r.U, r.status, r.seconds)
+    end
+    b1, M = shifted_constant_metric()
+    for k in (1, 2)
+        r = trace_threshold_bound(k, 0.0; Pmat = M)
+        @printf("k=%d P = optimal k=1 shifted constant metric (k=1 shifted bound %.5f): U = %.5f  %s\n", k, b1, r.U, r.status)
     end
 end
