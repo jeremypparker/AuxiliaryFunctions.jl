@@ -1,0 +1,7 @@
+RESULT obs=diffsq degree=2 n=8 bound=42.00178569210513 status=OPTIMAL seconds=47.76 peak_gb=0.97 max_block=2
+RESULT obs=diffsq degree=2 n=16 bound=45.02819385168713 status=OPTIMAL seconds=0.03 peak_gb=0.97 max_block=2
+RESULT obs=diffsq degree=2 n=32 bound=45.114207508391715 status=OPTIMAL seconds=0.08 peak_gb=0.97 max_block=2
+RESULT obs=diffsq degree=2 n=64 bound=45.170641125628414 status=OPTIMAL seconds=0.14 peak_gb=0.97 max_block=2
+RESULT obs=diffsq degree=2 n=128 bound=45.20302481991505 status=OPTIMAL seconds=0.31 peak_gb=0.97 max_block=2
+RESULT obs=diffsq degree=2 n=256 bound=45.21036486107999 status=OPTIMAL seconds=1.38 peak_gb=0.97 max_block=2
+RESULT obs=diffsq degree=2 n=512 bound=45.2127776397098 status=OPTIMAL seconds=4.53 peak_gb=1.07 max_block=2

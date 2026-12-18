@@ -5,7 +5,8 @@ include(joinpath(@__DIR__, "common.jl"))
     lorenz96(; n = 8, degree = 2, F = 8, observable = :energy)
 
 ẋ_i = (x_{i+1} − x_{i−2}) x_{i−1} − x_i + F (indices mod n). Upper bound on the
-mean of Φ = (1/2n) Σ x_i² (`:energy`, energy per site) or Φ = x₁² (`:x1sq`).
+mean of Φ = (1/2n) Σ x_i² (`:energy`, energy per site), Φ = x₁² (`:x1sq`) or
+Φ = (1/n) Σ (x_i − x_{i−1})² (`:diffsq`, mean squared nearest-neighbour difference; cyclic symmetric).
 V of degree `degree` (2 or 4), global SOS on ℝⁿ.
 """
 function lorenz96(; n = 8, degree = 2, F = 8, observable = :energy)
@@ -20,9 +21,12 @@ function lorenz96(; n = 8, degree = 2, F = 8, observable = :energy)
     end
     dyn = canon_quadratic((form = :quadratic, n = n, c = c, L = L, B = B))
     Φ = observable == :energy ? sumsq(1:n; c = 1 // (2n)) :
-        observable == :x1sq ? canon([[1, 1] => 1]) : error("observable")
+        observable == :x1sq ? canon([[1, 1] => 1]) :
+        observable == :diffsq ? canon(vcat([[i, i] => 2 // n for i in 1:n],
+                                           [sort([i, mod1(i - 1, n)]) => -2 // n for i in 1:n])) :
+        error("observable")
     shift = (name = "cyclic shift x_i -> x_{i+1}", perm = [mod1(i + 1, n) for i in 1:n], sign = ones(Int, n))
-    syms = observable == :energy ? [shift] : []
+    syms = observable in (:energy, :diffsq) ? [shift] : []
     ref = []
     if observable == :energy
         # ⟨Σx²⟩ = F⟨Σx⟩ ≤ F√(n⟨Σx²⟩) ⇒ ⟨Φ⟩ ≤ F²/2 from V = E alone.
