@@ -42,6 +42,16 @@ const LADDERS = [
         (k = 3, degx = 2, degz = 0, formulation = :shifted, mball = true, solver = :scs),
         (k = 1, degx = 4, degz = 0, formulation = :shifted, mball = true, solver = :scs)]),
     ("lyapunov_hamiltonian", "le_ham_k23_shift_full", [(k = k, degx = 0, degz = 0, formulation = :shifted, sub = :full) for k in (2, 3)]),
+    ("lyapunov_hamiltonian", "p8_trace_constant", [(k = 2, degx = 0, degz = 0, formulation = :trace, rounds = 5)]),
+    ("lyapunov_hamiltonian", "p8_trace_coboundary", [(k = 2, degx = 0, degz = 0, formulation = :trace, rounds = 5, vdeg = 2)]),
+    ("lyapunov_hamiltonian", "p8_trace_quadratic", [(k = 2, degx = 2, degz = 0, formulation = :trace, rounds = 3, vdeg = 2)]),
+    ("lyapunov_hamiltonian", "p8_shift_quadratic", [(k = 1, degx = 2, degz = 0, formulation = :shifted, mball = true, beta = 0.825)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_q", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :q, mball = true, beta = 0.82)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_mixed", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :mixed_q, mball = true, beta = 0.80)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_scs", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :mixed_q, mball = true, beta = beta, solver = :scs, eps = 1e-6, warm_beta = 0.85, max_iters = 6000) for beta in (0.82, 0.76, 0.70, 0.64)]),
+    ("lyapunov_hamiltonian", "p8_trace_seed", [(k = 2, degx = 2, degz = 0, formulation = :trace, rounds = 2, vdeg = 2, seed_beta = 0.86)]),
+    ("lyapunov_hamiltonian", "p8_shift_quartic_qp", [(k = 1, degx = 4, degz = 0, formulation = :shifted, metric_support = :mixed_qp, mball = true, beta = 0.80)]),
+    ("lyapunov_hamiltonian", "p8_trace_seed_target", [(k = 2, degx = 2, degz = 0, formulation = :trace, rounds = 1, vdeg = 2, seed_beta = 0.86, trace_target = target) for target in (1.8, 1.65)]),
     # P8: generic 3-dof Hamiltonian at E = 3; repo's (degx, degz) grid, k = 1, 2, 3 (sums of top k LEs)
     [("lyapunov_hamiltonian", "le_ham_k$k", [(k = k, degx = a, degz = b) for (a, b) in
         ((2, 0), (2, 2), (4, 0), (4, 2), (4, 4), (6, 2))]) for k in (1, 2, 3)]...,

@@ -218,7 +218,7 @@ function certificate_check(m)
     cp = compiled(m)
     cp === nothing && throw(ArgumentError("model not compiled"))
     out = NamedTuple[]
-    for c in cp.conditions
+    for c in Iterators.flatten((cp.conditions, get(m.ext, :shifted_parameter_rows, LoweredCondition[])))
         r = c.constraint === nothing ? Float64[] : _constraint_residual(m, c.constraint)
         eig = Inf; gmax = 0.0
         for Q in c.grams
@@ -226,7 +226,7 @@ function certificate_check(m)
                 v = JuMP.value(Q); eig = min(eig, v); gmax = max(gmax, abs(v))
             else
                 V = JuMP.value.(Q)
-                eig = min(eig, eigmin(Symmetric(Matrix(V))))
+                eig = min(eig, eigmin(Hermitian(Matrix(V))))
                 gmax = max(gmax, maximum(abs, V))
             end
         end
@@ -264,6 +264,8 @@ function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, 
     lo, hi = Float64(lo), Float64(hi)
     history = NamedTuple[]
     best = nothing
+    workspace = nothing
+    last = nothing
     failpt = Inf          # smallest β whose SDP failed numerically (unknown status)
     nfail = 0
     for it in 1:maxiter
@@ -274,19 +276,19 @@ function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, 
         β = _dyadic((a + hi) / 2)
         (β <= a || β >= hi) && (β = (a + hi) / 2)
         t0 = time()
-        res = shifted_feasibility(setup, β; optimizer, cap, configure, smax)
+        workspace === nothing && (workspace = shifted_workspace(setup; optimizer, cap, configure, smax))
+        res = shifted_feasibility!(workspace, β)
+        last = res
         dt = time() - t0
         push!(history, (beta = β, status = res.status, margin = res.margin, seconds = dt))
         verbose && @info "shifted bisection" it β res.status res.margin dt
         if !res.solved && res.infeasible_ok
             # stalled, but primal and dual agree on a clearly negative margin: β is infeasible
             lo = min(max(lo, β), hi)
-            _release!(res.model)
             nfail = 0; failpt = Inf
             continue
         end
         if !res.solved
-            _release!(res.model)
             nfail += 1
             nfail >= 3 && break
             failpt = β
@@ -295,20 +297,38 @@ function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, 
         nfail = 0
         failpt = Inf
         if res.margin > margin_tol
-            best === nothing || _release!(best.model)
             best = (beta = β, margin = res.margin, model = res.model, newton = res.newton)
             hi = res.newton ? β - res.margin / (2cap) : β
             lo = min(lo, hi)
         else
             step = (res.newton && res.margin < 0) ? -res.margin / (2cap) : 0.0
             lo = min(max(lo, β + step), hi)
-            _release!(res.model)
         end
         GC.gc()
     end
-    best === nothing && return (bound = NaN, feasible = false, beta = NaN, margin = NaN, model = nothing,
-                                lo = lo, hi = hi, history = history)
+    if best === nothing
+        workspace === nothing || _release!(workspace.model)
+        return (bound = NaN, feasible = false, beta = NaN, margin = NaN, model = nothing,
+                lo = lo, hi = hi, history = history)
+    end
+    # The workspace holds only the last solver result. Restore the feasible-side
+    # parameter so the returned model and certificate agree with the bound.
+    if last.beta != best.beta
+        last = shifted_feasibility!(workspace, best.beta)
+        if !(last.solved && last.margin > margin_tol)
+            _release!(workspace.model)
+            last = shifted_feasibility(setup, best.beta; optimizer, cap, configure, smax)
+        end
+        if !(last.solved && last.margin > margin_tol)
+            _release!(last.model)
+            return (bound = NaN, feasible = false, beta = NaN, margin = NaN, model = nothing,
+                    lo = lo, hi = hi, history = history)
+        end
+        best = (beta = best.beta, margin = last.margin, model = last.model, newton = last.newton)
+    end
     bnd = best.newton ? best.beta - best.margin / (2cap) : best.beta
+    hi = bnd
+    lo = min(lo, hi)
     return (bound = bnd, feasible = true, beta = best.beta, margin = best.margin, model = best.model,
             lo = lo, hi = hi, history = history)
 end
@@ -351,6 +371,12 @@ One feasibility SDP of the shifted-spectrum bisection: maximise the margin s
 """
 function shifted_feasibility(setup::Function, β::Real; optimizer, cap::Real = 100, configure = m -> nothing,
         smax = 1.0)
+    m, s, _, _, newton = _shifted_model(setup, β; optimizer, cap, configure, smax)
+    JuMP.optimize!(m)
+    return _shifted_result(m, s, newton)
+end
+
+function _shifted_model(setup, β; optimizer, cap, configure, smax)
     m = AuxModel(optimizer)
     JuMP.set_silent(m)
     configure(m)
@@ -372,9 +398,14 @@ function shifted_feasibility(setup::Function, β::Real; optimizer, cap::Real = 1
     condition!(m, U - qw >= 0; on = mon, name = "metric", degree = Dm)
     capq = capw === nothing ? exact(cap) * qw : exact(cap) * (KnownPoly(capw) * qw)
     condition!(m, capq - U >= 0; on = mon, name = "cap", degree = Dm)
-    condition!(m, 2 * exact(β) * U - Lie(U) - s * qw >= 0; on = spec.on, name = "shifted", degree = D)
+    product = β === nothing ? auxfunction!(m, :shift_product, spec.U) : nothing
+    shift = product === nothing ? 2 * exact(β) * U : product
+    condition!(m, shift - Lie(U) - s * qw >= 0; on = spec.on, name = "shifted", degree = D)
     JuMP.@objective(m, Max, s)
-    JuMP.optimize!(m)
+    return m, s, U, product, capw === nothing
+end
+
+function _shifted_result(m, s, newton)
     st = JuMP.termination_status(m)
     solved = _solved_enough(m)
     infeasible_ok = false
@@ -384,5 +415,57 @@ function shifted_feasibility(setup::Function, β::Real; optimizer, cap::Real = 1
         infeasible_ok = gap <= 1e-3 * (1 + abs(p)) && max(p, d) < -10gap
     end
     return (solved = solved, status = st, margin = solved ? JuMP.value(s) : infeasible_ok ? JuMP.objective_value(m) : NaN,
-            model = m, newton = capw === nothing, infeasible_ok = infeasible_ok)
+            model = m, newton = newton, infeasible_ok = infeasible_ok)
+end
+
+
+"""
+    shifted_workspace(setup; optimizer, cap = 100, configure, smax = 1.0)
+
+Compile a shifted-spectrum SDP with an independent ansatz for 2beta*U.
+Its coefficients are linked to U by a parameterized linear equality after
+compilation. Consequently beta cannot invalidate support, presolve, or Gram
+bases, even when a coefficient crosses zero.
+"""
+function shifted_workspace(setup::Function; optimizer, cap::Real = 100, configure = m -> nothing, smax = 1.0)
+    m, s, U, product, newton = _shifted_model(setup, nothing; optimizer, cap, configure, smax)
+    cp = compile!(m)
+    u = cp.ir.functions[U.f.id].coords
+    p = cp.ir.functions[product.f.id].coords
+    H = cp.H
+    # Both ansatze use the same element table. Linking the coordinates in
+    # the original basis also works when a pass fixes or eliminates some.
+    base = H[p, :]
+    slope = -2 * H[u, :]
+    n = length(p)
+    f = _shift_parameter_function(cp.z, base)
+    ci = MOI.add_constraint(JuMP.backend(m), f, MOI.Zeros(n))
+    cref = JuMP.ConstraintRef(m, ci, JuMP.VectorShape())
+    m.ext[:shifted_parameter_rows] = [LoweredCondition("beta link", n, 0, Int[], Any[], cref)]
+    return (; model = m, s, newton, ci, base, slope)
+end
+
+function _shift_parameter_function(z, A)
+    terms = MOI.VectorAffineTerm{Float64}[]
+    rows, cols, vals = findnz(A)
+    for (i, j, v) in zip(rows, cols, vals)
+        (j == 1 || iszero(v)) && continue
+        push!(terms, MOI.VectorAffineTerm(i, MOI.ScalarAffineTerm(v, JuMP.index(z[j-1]))))
+    end
+    return MOI.VectorAffineFunction(terms, Vector(A[:, 1]))
+end
+
+"""
+    shifted_feasibility!(workspace, beta)
+
+Update the parameter equality of a compiled shifted workspace and solve it.
+The returned model is the workspace model, so a later update replaces its result.
+"""
+function shifted_feasibility!(ws, beta::Real)
+    isfinite(beta) || throw(ArgumentError("beta must be finite"))
+    data = ws.base + Float64(beta) * ws.slope
+    f = _shift_parameter_function(compiled(ws.model).z, data)
+    MOI.set(JuMP.backend(ws.model), MOI.ConstraintFunction(), ws.ci, f)
+    JuMP.optimize!(ws.model)
+    return merge(_shifted_result(ws.model, ws.s, ws.newton), (; beta))
 end

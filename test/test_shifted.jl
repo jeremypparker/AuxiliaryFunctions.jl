@@ -125,3 +125,24 @@ end
     end
     @test bounds[2] < bounds[1]
 end
+
+@testset "shifted workspace updates across zero without recompiling" begin
+    calls = Ref(0)
+    setup = m -> (calls[] += 1; lin_setup(2)(m))
+    ws = shifted_workspace(setup; optimizer = Mosek.Optimizer, cap = 10)
+    c = compiled(ws.model)
+    for beta in (-1.5, 0.0, -0.75, -1.5)
+        r = shifted_feasibility!(ws, beta)
+        ref = shifted_feasibility(lin_setup(2), beta; optimizer = Mosek.Optimizer, cap = 10)
+        @test r.solved && ref.solved
+        @test isapprox(r.margin, ref.margin; atol = 1e-6)
+        @test compiled(r.model) === c
+        @test all(x -> x.max_residual < 1e-7 && x.min_eig > -1e-7, certificate_check(r.model))
+    end
+    @test calls[] == 1
+    calls[] = 0
+    r = shifted_spectrum_bound(setup; optimizer = Mosek.Optimizer, lo = -3, hi = 2)
+    @test calls[] == 1
+    @test r.feasible && -1.000001 <= r.bound <= -0.999
+    @test all(x -> x.max_residual < 1e-7, certificate_check(r.model))
+end

@@ -46,6 +46,7 @@ include("passes/free_homogeneous.jl")
 include("lower.jl")
 include("compile.jl")
 include("shifted.jl")
+include("trace_threshold.jl")
 include("macros.jl")
 
 # modelling API
@@ -64,6 +65,6 @@ export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth
     Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce
 # shifted spectrum, invariant sub-bundles, a posteriori checks (shifted.jl)
 export FreeHomogeneous, Subbundle, subbundle_basis, conserved_two_forms, primitive_subbundle, shifted_spectrum_bound,
-    shifted_feasibility, certificate_check
+    shifted_feasibility, shifted_workspace, shifted_feasibility!, certificate_check, trace_threshold_bound
 
 end
