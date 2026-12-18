@@ -32,6 +32,7 @@ include("fibres.jl")
 include("ir/ir.jl")
 include("ir/build.jl")
 include("ir/linalg.jl")
+include("model/quad.jl")
 
 include("passes/passes.jl")
 include("passes/gram_basis.jl")
@@ -41,10 +42,14 @@ include("passes/scaling.jl")
 include("passes/symmetry_blocks.jl")
 include("passes/homogenise.jl")
 include("passes/ideals.jl")
+include("passes/forced_zeros.jl")
+include("passes/param_faces.jl")
 
 include("lower.jl")
 include("compile.jl")
 include("macros.jl")
+include("check.jl")
+include("quasiconvex.jl")
 
 # modelling API
 export AuxModel, state!, time!, auxfunction!, condition!, symmetry!, set_passes!
@@ -54,9 +59,10 @@ export Lie, ∂t, at
 export FreeSet, BasicSet, Ball, Interval
 export compile!, compile_ir, compiled, stats, report, gram_values, coefficients, polynomial
 export @state, @timevar, @auxfunction, @condition
+export quad, gram_margin!, forced_zeros!, @forced_zeros, Equilibria, QExt, check_certificate, minimize_parameter!, set_gram_scales!, gram_scales_from, gram_transforms_from
 # compiler / pass API
 export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passes, reparametrize!,
-    CheckSymmetry, Cancellation, GramBasis, SymmetryBlocks, SignBlocks, Scaling
+    CheckSymmetry, Cancellation, GramBasis, SymmetryBlocks, SignBlocks, Scaling, ForcedZeros, ParamFaces
 # fibres, homogenisation, ideals
 export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth, q,
     Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce

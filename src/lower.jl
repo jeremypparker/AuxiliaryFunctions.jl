@@ -35,6 +35,7 @@ _gram_entry(Q, a, b) = Q[a, b]
 
 function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
     t0 = time_ns()
+    margin_var = haskey(model.ext, :aux) ? margin_variable(aux(model)) : nothing
     H = ir.H
     N, nz1 = size(H)
     nz = nz1 - 1
@@ -76,6 +77,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         JuMP.@constraint(model, ir.dec.jumpvar[i] == expr)
     end
     zidx = [z[j] isa JuMP.VariableRef ? JuMP.index(z[j]) : error("internal: non-variable z") for j in 1:nz]
+    elim = _bilinear_elimination!(model, ir)      # Parameter couplings → row coefficients (model/quad.jl)
     # ---- conditions
     lowered = LoweredCondition[]
     w = MonoWork()
@@ -106,7 +108,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         end
         Ir = Int[]; Jc = Int[]; Vv = Float64[]; Vp = ModP[]
         inexact_rows = Set{Int}()
-        A = c.A
+        A, Apar = _param_split(elim, c)       # A at the current parameter values (model/quad.jl)
         rv = rowvals(A); nzv = nonzeros(A)
         for j in 1:size(A, 2), k in nzrange(A, j)
             m = c.monos[rv[k]]
@@ -116,12 +118,17 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         end
         grams = Any[]
         bsizes = Int[]
+        tvar = margin_var === nothing ? nothing : JuMP.index(margin_var)   # Gram margin: X = Y + t·I (model/quad.jl)
         if c.sense == :ge
             nfr = ideal_reducer(c)          # normal forms modulo ideal-mode equalities (passes/ideals.jl)
             paircache = IdDict{Any,Any}()
             for blk in c.blocks
                 g = blk.localiser == 0 ? nothing : c.localisers[blk.localiser]
-                if blk.U === nothing
+                if blk.F !== nothing
+                    nfr === nothing || error("forced-zero face blocks are not yet supported together with ideal normal forms")
+                    _lower_face_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, grams, bsizes, w,
+                        tvar === nothing ? 0 : posof(tvar))
+                elseif blk.U === nothing
                     d = length(blk.basis)
                     Q = _psd_block(model, d)
                     push!(grams, Q); push!(bsizes, d)
@@ -134,6 +141,9 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                                 isrep(mm) || continue
                                 vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
                                 push!(Ir, rowof(mm)); push!(Jc, vi); push!(Vv, -mult * nf); push!(Vp, -ModP(Int(mult)) * np)
+                                if a == b && tvar !== nothing
+                                    push!(Ir, rowof(mm)); push!(Jc, posof(tvar)); push!(Vv, -nf); push!(Vp, -np)
+                                end
                             end
                         else
                             for (γ, gc) in g.terms, (gm, nf, np) in nf_terms(nfr, monomul(γ, mab, w))
@@ -141,11 +151,15 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                                 vi == 0 && (vi = posof(JuMP.index(_gram_entry(Q, a, b))))
                                 push!(Ir, rowof(gm)); push!(Jc, vi); push!(Vv, -mult * _f64(gc) * nf)
                                 push!(Vp, -ModP(Int(mult)) * ModP(gc) * np)
+                                if a == b && tvar !== nothing
+                                    push!(Ir, rowof(gm)); push!(Jc, posof(tvar)); push!(Vv, -_f64(gc) * nf); push!(Vp, -ModP(gc) * np)
+                                end
                             end
                         end
                     end
                 else
                     nfr === nothing || error("internal: ideal normal forms with symmetry-adapted blocks")
+                    tvar === nothing || error("gram_margin! is not supported with symmetry-adapted blocks")
                     _lower_adapted_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes, paircache, w)
                 end
             end
@@ -214,6 +228,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
             ci = MOI.add_constraint(JuMP.backend(model), f, MOI.Zeros(length(kept)))
             cref = JuMP.ConstraintRef(model, ci, JuMP.VectorShape())
         end
+        Apar === nothing || _record_param_rows!(model, elim, c, Apar, rowid, kept, zidx, cref)
         push!(lowered, LoweredCondition(c.name, length(kept), nr - length(kept), bsizes, grams, cref))
     end
     return z, Hf, lowered, (time_ns() - t0) / 1e9

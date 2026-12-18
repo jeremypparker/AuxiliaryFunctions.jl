@@ -56,11 +56,13 @@ function linearize(ctx::BuildCtx{T,B}, e::AuxAffine) where {T,B}
         qq = kp(ctx, q)
         if node isa FunNode
             push!(lt.funterms, (qq, Any[], node.f.id))
-        else
+        elseif node isa OpNode
             inner = linearize(ctx, node.arg)
             k = kernel_for(ctx, node.op)
             applied = apply_lin(ctx, k, is_derivation(node.op), inner)
             _scale_into!(lt, applied, qq)
+        else
+            linearize_node!(lt, ctx, node, qq)      # extension nodes (e.g. QuadNode, model/quad.jl)
         end
     end
     return lt
@@ -295,5 +297,7 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     end
     H = sparse(1:N, 1:N, ones(T, N), N, N)
     return ProblemIR{T,B}(length(prob.vars), prob.nstates, prob.tvar, [v.name for v in prob.vars],
-        dec, H, conds, funs, copy(prob.symmetries), PassRecord[], Dict{Symbol,Any}(:dynamics => prob.dynamics))
+        dec, H, conds, funs, copy(prob.symmetries), PassRecord[], Dict{Symbol,Any}(:dynamics => prob.dynamics,
+            :forced_zeros => copy(get(prob.options, :forced_zeros, Any[])),
+            :gram_scales => get(prob.options, :gram_scales, nothing)))
 end

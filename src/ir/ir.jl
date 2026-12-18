@@ -40,9 +40,12 @@ mutable struct GramBlock{B}
     basis::Vector{PackedMono{B}}
     U::Union{Nothing,SparseMatrixCSC{ComplexF64,Int}}
     hermitian::Bool
+    F::Any            # nothing, or an exact face basis (k × |basis| SparseMatrixCSC{T}): Gram basis F·m (ForcedZeros)
 end
-GramBlock{B}(localiser::Int, basis::Vector{PackedMono{B}}) where {B} = GramBlock{B}(localiser, basis, nothing, false)
-blocksize(b::GramBlock) = b.U === nothing ? length(b.basis) : size(b.U, 2)
+GramBlock{B}(localiser::Int, basis::Vector{PackedMono{B}}, U, hermitian::Bool) where {B} =
+    GramBlock{B}(localiser, basis, U, hermitian, nothing)
+GramBlock{B}(localiser::Int, basis::Vector{PackedMono{B}}) where {B} = GramBlock{B}(localiser, basis, nothing, false, nothing)
+blocksize(b::GramBlock) = b.F !== nothing ? size(b.F, 1) : b.U === nothing ? length(b.basis) : size(b.U, 2)
 
 mutable struct ConditionIR{T,B}
     name::String

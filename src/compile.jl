@@ -17,6 +17,7 @@ end
 function _aux_optimize_hook(m::JuMP.Model; kwargs...)
     p = aux(m)
     p.compiled === nothing && compile!(m)
+    refresh_bilinear!(m)                     # parameter values → coupling coefficients (model/quad.jl)
     return JuMP.optimize!(m; ignore_optimize_hook = true, kwargs...)
 end
 
@@ -56,6 +57,7 @@ function compile!(m::JuMP.Model; kwargs...)
     ir = compile_ir(m; kwargs...)
     tb = (time_ns() - t0) / 1e9
     z, Hf, lowered, tl = lower!(m, ir)
+    post_lower!(m, ir, lowered)              # PSD-matrix faces, Gram normalisation (model/quad.jl)
     p.compiled = CompiledProblem(ir, z, Hf, lowered, tb, tl, coefftype(ir))
     return p.compiled
 end
