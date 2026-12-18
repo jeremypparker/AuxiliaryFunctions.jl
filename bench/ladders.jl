@@ -35,6 +35,12 @@ const LADDERS = [
     ("lyapunov_hamiltonian", "le_ham_k1_shift_ball", [(k = 1, degx = a, degz = 0, formulation = :shifted, ball = true) for a in (0, 2)]),
     ("lyapunov_hamiltonian", "le_ham_k23_shift_ball", [(k = k, degx = 0, degz = 0, formulation = :shifted, ball = true) for k in (2, 3)]),
     ("lyapunov_hamiltonian", "le_ham_shift_proj", [(k = k, degx = 0, degz = 0, formulation = :shifted, proj = true) for k in (1, 2, 3)]),
+    ("lyapunov_hamiltonian", "le_ham_shift_mball", [(k = k, degx = 2, degz = 0, formulation = :shifted, mball = true) for k in (1, 2, 3)]),
+    # SCS (first-order, no dense Schur complement) for the rungs MOSEK cannot hold in 7 GB; the cheap first rung is the warm-up
+    ("lyapunov_hamiltonian", "le_ham_shift_scs", [(k = 1, degx = 0, degz = 0, formulation = :shifted, proj = true, solver = :scs),
+        (k = 2, degx = 2, degz = 0, formulation = :shifted, mball = true, solver = :scs),
+        (k = 3, degx = 2, degz = 0, formulation = :shifted, mball = true, solver = :scs),
+        (k = 1, degx = 4, degz = 0, formulation = :shifted, mball = true, solver = :scs)]),
     ("lyapunov_hamiltonian", "le_ham_k23_shift_full", [(k = k, degx = 0, degz = 0, formulation = :shifted, sub = :full) for k in (2, 3)]),
     # P8: generic 3-dof Hamiltonian at E = 3; repo's (degx, degz) grid, k = 1, 2, 3 (sums of top k LEs)
     [("lyapunov_hamiltonian", "le_ham_k$k", [(k = k, degx = a, degz = b) for (a, b) in

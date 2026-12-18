@@ -20,6 +20,12 @@
 @isdefined(AUX_COMMON_LOADED) || include(joinpath(@__DIR__, "common_aux.jl"))
 include(joinpath(@__DIR__, "..", "problems", "lyapunov_hamiltonian.jl"))
 using Printf
+const HAVE_SCS = try                     # optional first-order solver (solver = :scs)
+    @eval Main using SCS
+    true
+catch
+    false
+end
 
 function aux_lyapunov_hamiltonian(P, params; passes = nothing)
     t0 = time()
@@ -64,12 +70,14 @@ end
 # ball = true (add the redundant ball 2E + c − |x|² ≥ 0 as a quadratic localiser: then the
 # default certificate degree is degx + 2, which the quartic H − E alone cannot use), xdeg
 # (certificate x-degree, default max(degx + 2, 4) so that the quartic H − E acts), proj = true
-# (degx = 0 only: impose the q-only shifted condition on {V(q) ≤ E}), cap,
+# (degx = 0 only: impose the q-only shifted condition on {V(q) ≤ E}), mball = true (metric and
+# cap conditions on the ball at degree degx), solver = :mosek | :scs (eps, default 1e-6; the
+# feasibility verdict then needs margin > 100·eps), cap,
 # lo, hi, rtol.
-const SHIFTED_KEYS = (:formulation, :sub, :xdeg, :cap, :proj, :lo, :hi, :rtol, :ball, :pweight, :scale)
+const SHIFTED_KEYS = (:formulation, :sub, :xdeg, :cap, :proj, :mball, :solver, :eps, :lo, :hi, :rtol, :ball, :pweight, :scale)
 
-function aux_lyapunov_hamiltonian_shifted(P, params)
-    t0 = time()
+"`setup(m)` for `shifted_spectrum_bound`/`shifted_feasibility` on P8 (see the header); returns (setup, info)."
+function ham_shifted_setup(P, params)
     k = P.params.k
     degx = P.params.degx
     sub = get(params, :sub, k >= 2 ? :primitive : :full)
@@ -80,15 +88,17 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
     domain = useball ? BasicSet(to_known(P.sets.Ω.ineq[1]); eqs = [energy]) : BasicSet(; eqs = [energy])
     # constant metric: the shifted condition 2βU − AᵀU − UA only involves q (A = Df^[k], Df depends on
     # q through Hess V), so impose it on the exact projection {V(q) ≤ E} of the energy surface (proj = true)
+    # mball = true: impose U − |w|² ≥ 0 and C|w|² − U ≥ 0 on the ball {|x|² ≤ 2E + c} ⊇ {H = E} at the
+    # metric's own degree (sufficient; rows x-deg ≤ degx instead of ≤ xdeg)
+    mball = get(params, :mball, false)
+    ballset = BasicSet(to_known(P.sets.Ω.ineq[1]))
     proj = get(params, :proj, false)
     proj && degx != 0 && error("proj = true needs a constant metric (degx = 0)")
     if proj
         domain = BasicSet(P.hamiltonian.E - to_known(P.hamiltonian.V))
         xdeg = get(params, :xdeg, 4)
     end
-    threads = get(params, :threads, 8)
-    tl = Float64(get(params, :time_limit, 600.0))
-    info = Dict{Symbol,Any}()
+    info = Dict{Symbol,Any}(:sub => sub, :xdeg => xdeg, :useball => useball, :proj => proj, :mball => mball)
     setup = m -> begin
         x = state!(m, PolyDynamics([to_known(fi) for fi in P.fibre.f]))
         if sub == :primitive
@@ -103,15 +113,41 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
         set_passes!(m, AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(), Cancellation(), GramBasis(),
                                     SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, n))])
         (w = w, U = Poly(x; deg = 0:degx) ⊗ Homogeneous(w, 2), on = domain, xdegree = xdeg,
-         metric_xdegree = degx == 0 ? 0 : xdeg, metric_on = degx == 0 ? FreeSet() : domain)
+         metric_xdegree = degx == 0 ? 0 : mball ? degx : xdeg, metric_on = degx == 0 ? FreeSet() : mball ? ballset : domain)
     end
-    configure = m -> begin
-        set_attribute(m, "MSK_IPAR_NUM_THREADS", threads)
-        set_time_limit_sec(m, tl)
+    return setup, info
+end
+
+function aux_lyapunov_hamiltonian_shifted(P, params)
+    t0 = time()
+    k = P.params.k
+    setup, info = ham_shifted_setup(P, params)
+    sub, xdeg, useball, proj, mball = info[:sub], info[:xdeg], info[:useball], info[:proj], info[:mball]
+    threads = get(params, :threads, 8)
+    tl = Float64(get(params, :time_limit, 600.0))
+    solver = get(params, :solver, :mosek)
+    if solver == :scs
+        # first-order (ADMM, sparse LDL of the KKT): memory ~ nnz, no dense Schur complement
+        HAVE_SCS || error("solver = :scs needs SCS in the active environment")
+        optimizer = () -> Base.invokelatest(Main.SCS.Optimizer)
+        eps = get(params, :eps, 1e-6)
+        configure = m -> begin
+            set_attribute(m, "eps_abs", eps); set_attribute(m, "eps_rel", eps)
+            set_attribute(m, "max_iters", 200_000)
+            set_time_limit_sec(m, tl)
+        end
+        mtol = 100eps
+    else
+        optimizer = MosekTools.Optimizer
+        configure = m -> begin
+            set_attribute(m, "MSK_IPAR_NUM_THREADS", threads)
+            set_time_limit_sec(m, tl)
+        end
+        mtol = 1e-7
     end
-    r = shifted_spectrum_bound(setup; optimizer = MosekTools.Optimizer, lo = get(params, :lo, 0.0),
+    r = shifted_spectrum_bound(setup; optimizer, lo = get(params, :lo, 0.0),
                                hi = get(params, :hi, 4.0 * k), cap = get(params, :cap, 100),
-                               rtol = get(params, :rtol, 1e-3), atol = 1e-4, configure)
+                               rtol = get(params, :rtol, 1e-3), atol = 1e-4, configure, margin_tol = mtol)
     total = time() - t0
     hist = join([@sprintf("%.5g:%s%s", h.beta, h.status == MOI.OPTIMAL ? "" : string(h.status) * ":",
                           isnan(h.margin) ? "NaN" : @sprintf("%.2e", h.margin)) for h in r.history], " ")
@@ -125,8 +161,8 @@ function aux_lyapunov_hamiltonian_shifted(P, params)
     chk = certificate_check(m)
     chkstr = join([@sprintf("%s res %.1e eig %.1e", c.name, c.max_residual, c.min_eig) for c in chk], ", ")
     st = stats(m)
-    notes = @sprintf("shifted k=%d sub=%s m=%d xdeg=%d ball=%s proj=%s cap=%s: β=%.6g margin=%.3e → bound β−s/2C; ", k, sub,
-                     info[:m], xdeg, string(useball), string(proj), string(get(params, :cap, 100)), r.beta, r.margin) *
+    notes = "solver=$(solver); " * @sprintf("shifted k=%d sub=%s m=%d xdeg=%d ball=%s proj=%s mball=%s cap=%s: β=%.6g margin=%.3e → bound β−s/2C; ", k, sub,
+                     info[:m], xdeg, string(useball), string(proj), string(mball), string(get(params, :cap, 100)), r.beta, r.margin) *
             "bisection ($(length(r.history)) SDPs, bracket [$(round(r.lo, sigdigits = 6)), $(round(r.hi, sigdigits = 6))]): " *
             hist * "; check: " * chkstr
     row = aux_row(P, params, m, r.bound, st.build_s + st.lower_s, total - st.build_s - st.lower_s; notes)

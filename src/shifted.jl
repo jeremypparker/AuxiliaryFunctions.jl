@@ -278,7 +278,15 @@ function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, 
         dt = time() - t0
         push!(history, (beta = β, status = res.status, margin = res.margin, seconds = dt))
         verbose && @info "shifted bisection" it β res.status res.margin dt
+        if !res.solved && res.infeasible_ok
+            # stalled, but primal and dual agree on a clearly negative margin: β is infeasible
+            lo = min(max(lo, β), hi)
+            _release!(res.model)
+            nfail = 0; failpt = Inf
+            continue
+        end
         if !res.solved
+            _release!(res.model)
             nfail += 1
             nfail >= 3 && break
             failpt = β
@@ -287,12 +295,14 @@ function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, 
         nfail = 0
         failpt = Inf
         if res.margin > margin_tol
+            best === nothing || _release!(best.model)
             best = (beta = β, margin = res.margin, model = res.model, newton = res.newton)
             hi = res.newton ? β - res.margin / (2cap) : β
             lo = min(lo, hi)
         else
             step = (res.newton && res.margin < 0) ? -res.margin / (2cap) : 0.0
             lo = min(max(lo, β + step), hi)
+            _release!(res.model)
         end
         GC.gc()
     end
@@ -302,6 +312,9 @@ function shifted_spectrum_bound(setup::Function; optimizer, lo::Real, hi::Real, 
     return (bound = bnd, feasible = true, beta = best.beta, margin = best.margin, model = best.model,
             lo = lo, hi = hi, history = history)
 end
+
+"Free the solver-side memory of a model that is no longer needed (MOSEK tasks are native memory)."
+_release!(m) = (MOI.empty!(JuMP.backend(m)); GC.gc(); nothing)
 
 "Insert `FreeHomogeneous()` before `GramBasis` in the model's pass list (rows are fibre-quadratic)."
 function _ensure_free_homogeneous!(m)
@@ -364,6 +377,12 @@ function shifted_feasibility(setup::Function, β::Real; optimizer, cap::Real = 1
     JuMP.optimize!(m)
     st = JuMP.termination_status(m)
     solved = _solved_enough(m)
-    return (solved = solved, status = st, margin = solved ? JuMP.value(s) : NaN, model = m,
-            newton = capw === nothing)
+    infeasible_ok = false
+    if !solved && st == MOI.SLOW_PROGRESS && JuMP.has_values(m)
+        p, d = JuMP.objective_value(m), JuMP.dual_objective_value(m)
+        gap = abs(p - d)
+        infeasible_ok = gap <= 1e-3 * (1 + abs(p)) && max(p, d) < -10gap
+    end
+    return (solved = solved, status = st, margin = solved ? JuMP.value(s) : infeasible_ok ? JuMP.objective_value(m) : NaN,
+            model = m, newton = capw === nothing, infeasible_ok = infeasible_ok)
 end
