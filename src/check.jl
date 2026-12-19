@@ -116,7 +116,10 @@ function check_certificate(m; prec::Int = 256)
             checked += 1
             res = Dict{eltype(c.monos),BigFloat}()
             sc = get(c.info, :scaled, false) && u !== nothing
-            C = c.C; rv = rowvals(C); nzv = nonzeros(C)
+            C = c.C
+            slope = get(c.info, :param_C, nothing)
+            slope === nothing || (C = dropzeros!(C + c.info[:param_theta][] * slope))
+            rv = rowvals(C); nzv = nonzeros(C)
             for j in 1:size(C, 2)
                 iszero(d[j]) && continue
                 for k in nzrange(C, j)

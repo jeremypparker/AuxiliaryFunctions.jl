@@ -251,6 +251,7 @@ end
         @test compiled(m) === c
         @test value(b) ≈ expected atol = 1e-7
         @test dropped_rows_ok(m)
+        @test check_certificate(m).resid_inf < 1e-7
     end
     set_condition_parameter!(m, moving, 1)
     optimize!(m)
