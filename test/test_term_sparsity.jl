@@ -95,6 +95,54 @@ end
     end
 end
 
+"A random sparse quartic in four variables: max γ with f − γ SOS."
+function random_poly_model(seed, passes)
+    rng = MersenneTwister(seed)
+    m = AuxModel(qmosek())
+    x = state!(m, PolyDynamics(4) do y
+        [0 * y[i] for i in 1:4]
+    end)
+    set_passes!(m, passes)
+    @variable(m, γ)
+    mons = [x[rand(rng, 1:4)] * x[rand(rng, 1:4)] for _ in 1:4]
+    lin = [x[rand(rng, 1:4)] for _ in 1:3]
+    f = sum(x[i]^4 for i in 1:4) + sum(rand(rng, -3:3) * mons[i] * lin[mod1(i, 3)] for i in 1:4) +
+        sum(rand(rng, -2:2) * mons[i] for i in 1:4) + rand(rng, -2:2) * x[1] + rand(rng, -3:3) * mons[1] * mons[2]
+    condition!(m, f - γ >= 0)
+    @objective(m, Max, γ)
+    return m, γ
+end
+
+@testset "term sparsity: random sparse polynomials (exactness, monotone steps, refines SignBlocks)" begin
+    nsplit = 0
+    for seed in 1:12
+        vals = Float64[]
+        for p in (nothing, TermSparsity(steps = 1), TermSparsity(steps = 2), TermSparsity())
+            pl = AbstractPass[Cancellation(), GramBasis()]
+            p === nothing || push!(pl, p)
+            m, γ = random_poly_model(seed, pl)
+            optimize!(m)
+            push!(vals, termination_status(m) == MOI.OPTIMAL ? value(γ) : -Inf)
+            if p !== nothing && p.steps === nothing
+                blocks = [Set(b.basis) for b in compiled(m).ir.conditions[1].blocks]
+                nsplit += length(blocks) > 1
+                ms, _ = random_poly_model(seed, AbstractPass[Cancellation(), GramBasis(), SignBlocks()])
+                signb = [Set(b.basis) for b in compile_ir(ms).conditions[1].blocks]
+                @test all(b -> any(s -> b ⊆ s, signb), blocks)     # components refine sign classes
+            end
+        end
+        if vals[1] == -Inf                     # not SOS for any γ: every restriction is infeasible too
+            @test all(==(-Inf), vals)
+            continue
+        end
+        tol = 1e-6 * (1 + abs(vals[1]))
+        @test vals[2] <= vals[3] + tol && vals[3] <= vals[4] + tol       # monotone in steps (max γ)
+        @test vals[4] <= vals[1] + tol                                   # a restriction
+        @test vals[4] ≈ vals[1] atol = tol                                 # exact at stabilisation
+    end
+    @test nsplit > 0
+end
+
 "ẋ = −x + y², ẏ = −y, ż = −z + xz: odd in z. Upper bound on ⟨x + y²⟩ (= 0 at the origin)."
 function odd_z_model(passes)
     m = AuxModel(qmosek())
