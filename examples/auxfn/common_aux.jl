@@ -135,4 +135,4 @@ function aux_barrier(P, params; passes = nothing)
 end
 
 "Constructor keywords only (drop harness keys)."
-problem_kwargs(params) = (; (k => v for (k, v) in pairs(params) if !(k in (:time_limit, :threads, TS_KEYS...)))...)
+problem_kwargs(params) = (; (k => v for (k, v) in pairs(params) if !(k in (:time_limit, :threads, :nowarm, TS_KEYS...)))...)

@@ -60,7 +60,7 @@ For each Gram block it builds the *term-sparsity graph*: two basis monomials β,
 * `mode = :block` uses connected components. At stabilisation the bound **equals** the dense one: rows outside the final support see only off-block Gram entries and dropped decisions, so zeroing them maps any dense certificate to a sparse one. With a finite `steps` it is a valid but possibly weaker bound. The bound improves monotonically with `steps`.
 * `mode = :chordal` uses the maximal cliques of a minimum-degree chordal extension. Cliques overlap and the pass is **lossy**: valid, possibly weaker bounds. Lossy runs are flagged in the pass log, in `report(m)` and in `stats(m).lossy`.
 
-Exact block closure usually reproduces the sign-symmetry blocks: on dense-triad Galerkin systems and on Lorenz-96 it finds nothing that `SignBlocks` did not. The chordal mode helps on locally coupled systems:
+The components of the block closure always refine the sign-symmetry classes, so `:block` only helps where `SignBlocks` misses structure. On Lorenz-96 and on Kuramoto–Sivashinsky it finds nothing new. On Kolmogorov flow without declared symmetries it recovers a wave-number grading exactly, but declaring the symmetries is faster still. The chordal mode helps when the dynamics *and* the ansatz of V are local and V has low degree. With large overlapping cliques it can be slower than the dense problem. The chordal mode on a chain of Lorenz units:
 
 ```jldoctest termsparsity
 julia> using AuxiliaryFunctions, JuMP

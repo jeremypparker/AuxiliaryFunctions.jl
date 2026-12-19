@@ -73,11 +73,17 @@ const TS_MODES = [("dense", (;)), ("block", (ts = :block,)), ("chordal", (ts = :
 const TS_LADDERS = [
     [("lorenz96", "ts_l96_x1_d2_$tag", [merge((n = n, degree = 2, observable = :x1sq), kw) for n in (32, 64, 128, 256, 512)])
      for (tag, kw) in TS_MODES]...,
+    ("lorenz96", "ts_l96_x1_d2_chordal_big", [(n = n, degree = 2, observable = :x1sq, ts = :chordal, nowarm = true) for n in (1024, 2048)]),
     [("lorenz96", "ts_l96_x1_d4_$tag", [merge((n = n, degree = 4, observable = :x1sq), kw) for n in (6, 8, 12, 16, 20, 24, 32)])
      for (tag, kw) in [TS_MODES; ("block1", (ts = :block, ts_steps = 1))]]...,
     [("lorenz_chain", "ts_chain_d2_$tag", [merge((n = n, degree = 2), kw) for n in (4, 8, 16, 32, 64, 128)])
      for (tag, kw) in TS_MODES]...,
     [("lorenz_chain", "ts_chain_d4_$tag", [merge((n = n, degree = 4), kw) for n in (2, 3, 4, 5, 6, 8, 10)])
+     for (tag, kw) in TS_MODES]...,
+    # the same chain with V restricted to neighbouring units (`vlocal`, a modelling choice)
+    [("lorenz_chain", "ts_chain_vl_d2_$tag", [merge((n = n, degree = 2, vlocal = true), kw) for n in (8, 16, 32, 64, 128, 256, 512)])
+     for (tag, kw) in TS_MODES]...,
+    [("lorenz_chain", "ts_chain_vl_d4_$tag", [merge((n = n, degree = 4, vlocal = true), kw) for n in (3, 4, 5, 6, 8, 10, 12, 16, 24)])
      for (tag, kw) in TS_MODES]...,
     [("ks_galerkin", "ts_ks_d4_$tag", [merge((N = N, degree = 4), kw) for N in (8, 12, 16, 20, 24)])
      for (tag, kw) in TS_MODES]...,
@@ -86,5 +92,12 @@ const TS_LADDERS = [
     # P8 shifted spectrum, quadratic metric U(x) on the ball (k = 2 ran out of memory dense, report 26)
     [("lyapunov_hamiltonian", "ts_p8_shift_mball_$tag", [merge((k = k, degx = 2, degz = 0, formulation = :shifted, mball = true, nowarm = true), kw)
         for k in (1, 2)]) for (tag, kw) in TS_MODES]...,
+    # single feasibility SDPs at fixed β (cap 1000 avoids the cap-100 stalls of report 26); the
+    # margin s gives the bound β − s/(2·cap) when positive. --keep-going: an infeasible probe is a result
+    [("lyapunov_hamiltonian", "ts_p8_fixed_$tag", [merge((k = k, degx = 2, degz = 0, formulation = :shifted, mball = true, cap = 1000,
+        beta = b, nowarm = true), kw) for (k, b) in ((1, 1.2), (1, 0.9), (2, 2.4), (2, 2.0))]) for (tag, kw) in TS_MODES]...,
+    # k = 2 with SCS (no dense Schur complement) at one fixed β: dense vs chordal
+    [("lyapunov_hamiltonian", "ts_p8_scs_$tag", [merge((k = 2, degx = 2, degz = 0, formulation = :shifted, mball = true, cap = 1000,
+        beta = 2.4, solver = :scs, eps = 1e-5, nowarm = true), kw)]) for (tag, kw) in TS_MODES if tag != "block"]...,
 ]
 append!(LADDERS, TS_LADDERS)
