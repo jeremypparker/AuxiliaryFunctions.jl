@@ -17,6 +17,7 @@
 # applied to the JuMP model after lowering (`apply_param_faces!`): the user's PSD
 # constraint on Q is replaced by Q = N Q′ Nᵀ, Q′ ⪰ 0 (an exactly equivalent model).
 
+"Find exact faces of user PSD matrices implied by coefficient constraints for every parameter value."
 Base.@kwdef struct ParamFaces <: AbstractPass
     npoints::Int = 6
     seed::Int = 3

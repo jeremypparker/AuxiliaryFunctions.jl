@@ -10,6 +10,7 @@
 # GF(2). Every Gram block is split by the character (parity class modulo the
 # support's parity span) of its basis monomials. Exact (Reynolds + Schur).
 
+"Check that the model's reduced coefficient columns and domain generators respect the declared symmetries."
 struct CheckSymmetry <: AbstractPass end
 
 function _poly_invariant(g::SignedPerm, p::SPoly)
@@ -92,6 +93,7 @@ function _parity(m::PackedMono, pos::Dict{Int,Int}, nwords::Int)
     return v
 end
 
+"Split non-adapted Gram blocks using the exact sign symmetries of the condition and its generators."
 Base.@kwdef struct SignBlocks <: AbstractPass
     budget::Float64 = 2e9          # max word operations for the span computation
 end

@@ -1,5 +1,8 @@
 # AuxiliaryFunctions.jl
 
+[![CI](https://github.com/jeremypparker/AuxiliaryFunctions.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/jeremypparker/AuxiliaryFunctions.jl/actions/workflows/CI.yml)
+[![Docs (dev)](https://img.shields.io/badge/docs-dev-blue.svg)](https://jeremypparker.github.io/AuxiliaryFunctions.jl/dev/)
+
 A Julia package for formulating **auxiliary-function methods** for ODEs and solving them by sums-of-squares (SOS) programming. Supported methods:
 - time-average bounds;
 - barrier functions, including time-dependent ones;

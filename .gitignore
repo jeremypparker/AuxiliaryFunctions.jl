@@ -1,3 +1,4 @@
 Manifest.toml
+/docs/build/
 bench/results/*.log
 bench/results/logs/

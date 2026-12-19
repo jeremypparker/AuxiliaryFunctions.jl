@@ -14,6 +14,7 @@
 # Passes must be *exact* (leave the optimum over the chosen cone unchanged) or
 # be flagged lossy in their log record. See src/passes/README.md.
 
+"Supertype for compiler passes. Extend [`run_pass!`](@ref) for a custom pass."
 abstract type AbstractPass end
 passname(p::AbstractPass) = string(nameof(typeof(p)))
 
@@ -30,7 +31,7 @@ The pass pipeline used by `compile!` unless `set_passes!` was called:
                        decisions; solve them exactly (kernel reparametrisation);
 3. `GramBasis`       — Newton-polytope half-degree bases (free conditions) or full
                        Putinar bases (conditions on sets);
-4. `SymmetryBlocks`  — character blocks for a declared abelian signed-permutation group
+4. `SymmetryBlocks`  — character or Wedderburn blocks for declared signed permutations
                        (rows on orbit representatives only);
 5. `SignBlocks`      — exact GF(2) sign-symmetry block-diagonalisation (unadapted conditions);
 6. `Scaling`         — power-of-two variable scaling (exact congruence; conditioning);

@@ -12,6 +12,7 @@
 # Kolmogorov (report 11) without being told. It is exact: the constraints are
 # implied by the identity "p = Gram form".
 
+"Eliminate exact linear constraints from coefficient rows outside the available Gram span and from multiplier-free identities."
 Base.@kwdef struct Cancellation <: AbstractPass
     maxiter::Int = 10
     maxcols::Int = 2_000_000

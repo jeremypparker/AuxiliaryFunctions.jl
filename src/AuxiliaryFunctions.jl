@@ -1,11 +1,9 @@
 """
     AuxiliaryFunctions
 
-Auxiliary-function methods for polynomial ODEs: conditions written with
-operators (`Lie`, `∂t`, `at`) on function-valued decisions over sets, compiled
-to a reduced conic program (exact structure, plain MOI output).
-
-See `DEVELOPMENT.md` and `src/passes/README.md`.
+JuMP extension for auxiliary-function bounds for polynomial ODEs.
+Write conditions over semialgebraic sets using operators such as
+[`Lie`](@ref) and [`∂t`](@ref), then solve the compiled conic program.
 """
 module AuxiliaryFunctions
 
@@ -61,6 +59,14 @@ include("trace_threshold.jl")
 include("macros.jl")
 include("check.jl")
 include("quasiconvex.jl")
+
+@doc """
+    run_pass!(pass, ir::ProblemIR)
+
+Apply one compiler pass in place. A custom pass implements this method for
+its subtype of [`AbstractPass`](@ref). Use [`reparametrize!`](@ref) to compose
+the exact decision lift when reducing the decision space.
+""" run_pass!
 
 # modelling API
 export AuxModel, state!, time!, auxfunction!, condition!, symmetry!, set_passes!

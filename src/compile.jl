@@ -91,6 +91,7 @@ function compile!(m::JuMP.Model; kwargs...)
     return p.compiled
 end
 
+"Return the compiled problem attached to `m`, or `nothing` before compilation."
 compiled(m) = aux(m).compiled
 
 # ------------------------------------------------------------------ parametric conditions
@@ -159,6 +160,13 @@ function (v::AuxFunctionValue)(t::Number, x::AbstractVector)
     y[v.tvar] = t
     return evaluate(v.poly, y)
 end
+"""
+    coefficients(value(V))
+
+Return the numerical polynomial coefficients of a solved auxiliary function.
+Each key lists the variable indices in a monomial with repetition.
+For example, `[1, 1, 2]` represents x₁²x₂ and the empty list represents the constant.
+"""
 coefficients(v::AuxFunctionValue) = Dict(indices(m) => c for (m, c) in v.poly.terms)
 Base.show(io::IO, v::AuxFunctionValue) = print(io, "AuxFunctionValue ", v.name, " with ", length(v.poly), " terms")
 
@@ -193,7 +201,9 @@ end
 """
     gram_values(m, i) -> Vector{Matrix{Float64}}
 
-Numerical Gram matrices of condition i (one per block).
+Read the numerical solver matrices for condition `i`, one per block.
+If a Gram margin was used, add the margin times the identity to each
+returned matrix to recover the represented Gram matrix.
 """
 function gram_values(m, i::Int)
     cp = compiled(m)

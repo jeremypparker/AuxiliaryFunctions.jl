@@ -4,6 +4,7 @@
 # (g·p)(x) = p(g x). Diagonal sign changes have π = id. Variables not listed
 # (e.g. time) are fixed.
 
+"Construct a signed permutation with `SignedPerm(perm, sign)`, acting by xᵢ ↦ sign[i] · xₚₑᵣₘ₍ᵢ₎ with signs ±1."
 struct SignedPerm
     perm::Vector{Int}     # π, length = number of model variables acted on
     sign::Vector{Int8}    # s_i ∈ {±1}
