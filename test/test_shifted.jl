@@ -240,8 +240,8 @@ end
     JuMP.set_silent(m)
     @variable(m, a)
     @variable(m, b)
-    fixed = condition!(m, a - 4 == 0)
-    moving = condition!(m, a - b - 3 == 0; parametric = b - 2)
+    fixed = condition!(m, AF.affine(a) - 4 == 0)
+    moving = condition!(m, AF.affine(a) - b - 3 == 0; parametric = b - 2)
     @objective(m, Min, b)
     c = compile!(m)
     for (θ, expected) in ((0, 1.0), (1//2, 0.0), (2, 3.0))
@@ -288,4 +288,25 @@ end
     @test abs(rc.bound - ru.bound) <= 1e-4
     @test count(h -> h.cached, rc.history) >= 1
     @test all(c -> c.max_residual < 1e-4, certificate_check(rc.model))
+end
+
+@testset "parametric support on orbit representatives" begin
+    m = AuxModel(Mosek.Optimizer)
+    JuMP.set_silent(m)
+    x = state!(m, PolyDynamics(2) do y
+        [zero(y[1]), zero(y[2])]
+    end)
+    symmetry!(m, SignedPerm([2, 1], [1, 1]))
+    @variable(m, B)
+    r2 = x[1]^2 + x[2]^2
+    c = condition!(m, AF.affine(B) >= 0; parametric = -r2, on = BasicSet(1 - r2))
+    @objective(m, Min, B)
+    cp = compile!(m)
+    @test cp.ir.conditions[1].info[:orbit_rows]
+    for θ in (0, 0.5, 1)
+        set_condition_parameter!(m, c, θ)
+        optimize!(m)
+        @test termination_status(m) == MOI.OPTIMAL
+        @test value(B) ≈ θ atol = 1e-7
+    end
 end

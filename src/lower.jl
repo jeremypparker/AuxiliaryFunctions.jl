@@ -133,12 +133,12 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
             if Apar !== nothing || (elim !== nothing && any(j -> !isempty(nzrange(A1, j)), elim.cols))
                 throw(ArgumentError("condition $(c.name) cannot combine an affine parameter with a bilinear coupling"))
             end
-            rv1 = rowvals(A1); nz1 = nonzeros(A1)
+            rv1 = rowvals(A1); vv1 = nonzeros(A1)
             for j in 1:size(A1, 2), k in nzrange(A1, j)
                 m = c.monos[rv1[k]]
                 isrep(m) || continue
                 r = rowof(m)
-                push!(pI, r); push!(pJ, j == 1 ? 0 : posof(zidx[j-1])); push!(pV, Float64(nz1[k]))
+                push!(pI, r); push!(pJ, j == 1 ? 0 : posof(zidx[j-1])); push!(pV, Float64(vv1[k]))
                 # Only drop static rows using other static rows. Their replay is independent of θ.
                 push!(inexact_rows, r)
             end

@@ -14,10 +14,12 @@
 
 function _row_magnitudes(c::ConditionIR)
     d = zeros(size(c.A, 1))
-    A = c.A
-    rv = rowvals(A); nzv = nonzeros(A)
-    for j in 1:size(A, 2), k in nzrange(A, j)
-        d[rv[k]] = max(d[rv[k]], abs(Float64(nzv[k])))
+    for A in (c.A, param_matrix(c))
+        A === nothing && continue
+        rv = rowvals(A); nzv = nonzeros(A)
+        for j in 1:size(A, 2), k in nzrange(A, j)
+            d[rv[k]] = max(d[rv[k]], abs(Float64(nzv[k])))
+        end
     end
     return d
 end
