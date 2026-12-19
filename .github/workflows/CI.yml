@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [master, docs]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1'
+      - uses: julia-actions/cache@v2
+      # With a MOSEK_LICENSE repository secret (the contents of mosek.lic) the full suite runs,
+      # including the end-to-end problems. Without it only the MOSEK-free unit tests run.
+      - name: MOSEK licence
+        env:
+          MOSEK_LICENSE: ${{ secrets.MOSEK_LICENSE }}
+        run: |
+          if [ -n "$MOSEK_LICENSE" ]; then
+            mkdir -p ~/mosek
+            printf '%s\n' "$MOSEK_LICENSE" > ~/mosek/mosek.lic
+            echo "Running full suite with MOSEK"
+          else
+            echo "AUX_NO_MOSEK=1" >> "$GITHUB_ENV"
+            echo "::notice::No MOSEK_LICENSE secret: running MOSEK-free tests only"
+          fi
+      - name: Instantiate test environment
+        run: julia --project=test -e 'using Pkg; Pkg.instantiate()'
+      - name: Run tests
+        run: julia --project=test test/runtests.jl

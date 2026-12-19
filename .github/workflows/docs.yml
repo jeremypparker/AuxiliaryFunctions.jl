@@ -3,16 +3,24 @@ name: Documentation
 on:
   push:
     branches: [master, docs]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
+# Documenter pushes the built site to the gh-pages branch with GITHUB_TOKEN.
 permissions:
-  contents: read
+  contents: write
+  statuses: write
+  pull-requests: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   docs:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -20,6 +28,10 @@ jobs:
           version: '1'
       - uses: julia-actions/cache@v2
       - name: Instantiate documentation environment
-        run: julia --project=docs -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'
-      - name: Build documentation
+        run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+      - name: Build and deploy documentation
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Deploys only from master (dev docs), version tags (stable) and PR previews are off.
+          AUX_DOCS_DEPLOY: ${{ github.event_name == 'push' && 'true' || 'false' }}
         run: julia --project=docs docs/make.jl
