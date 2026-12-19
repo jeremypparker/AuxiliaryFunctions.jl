@@ -35,6 +35,14 @@ const LADDERS = [
     ("lyapunov_hamiltonian", "le_ham_k1_shift_ball", [(k = 1, degx = a, degz = 0, formulation = :shifted, ball = true) for a in (0, 2)]),
     ("lyapunov_hamiltonian", "le_ham_k23_shift_ball", [(k = k, degx = 0, degz = 0, formulation = :shifted, ball = true) for k in (2, 3)]),
     ("lyapunov_hamiltonian", "le_ham_shift_proj", [(k = k, degx = 0, degz = 0, formulation = :shifted, proj = true) for k in (1, 2, 3)]),
+    # k = 1 below the quadratic metric (0.8287): q-only metrics (Lie(U) linear in p; metric/cap conditions on
+    # {V(q) ≤ E}), and the quadratic metric at certificate x-degree 6; heavy rungs run without warm-up
+    # cap = 100 makes MOSEK stall (SLOW_PROGRESS, residual ~1e-3) at feasible β just below 0.83; cap = 1000 solves them
+    ("lyapunov_hamiltonian", "le_ham_k1_shift_cap", [(k = 1, degx = 2, degz = 0, formulation = :shifted, mball = true, cap = c)
+        for c in (1000, 10000)]),
+    ("lyapunov_hamiltonian", "le_ham_k1_shift_hi", [(k = 1, degx = 0, degq = 2, degz = 0, formulation = :shifted, mproj = true, cap = 1000),
+        (k = 1, degx = 0, degq = 4, degz = 0, formulation = :shifted, mproj = true, cap = 1000, nowarm = true),
+        (k = 1, degx = 2, degz = 0, formulation = :shifted, mball = true, xdeg = 6, cap = 1000, nowarm = true)]),
     ("lyapunov_hamiltonian", "le_ham_shift_mball", [(k = k, degx = 2, degz = 0, formulation = :shifted, mball = true) for k in (1, 2, 3)]),
     # SCS (first-order, no dense Schur complement) for the rungs MOSEK cannot hold in 7 GB; the cheap first rung is the warm-up
     ("lyapunov_hamiltonian", "le_ham_shift_scs", [(k = 1, degx = 0, degz = 0, formulation = :shifted, proj = true, solver = :scs),
