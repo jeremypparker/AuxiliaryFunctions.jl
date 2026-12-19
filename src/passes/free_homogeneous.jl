@@ -9,6 +9,11 @@
 # instead of 20·14. This pass marks such conditions `info[:structured]`, so
 # `structured_gram_bases` (passes/ideals.jl) builds b(x) ⊗ w^{=s}. Exact.
 
+"""
+Mark conditions homogeneous of even degree in variables absent from their
+domain generators. Run before [`GramBasis`](@ref) to restrict the Gram bases
+to half that degree in those variables.
+"""
 struct FreeHomogeneous <: AbstractPass end
 
 function run_pass!(p::FreeHomogeneous, ir::ProblemIR{T,B}) where {T,B}

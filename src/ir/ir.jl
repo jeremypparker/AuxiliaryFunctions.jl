@@ -57,6 +57,12 @@ function blocksize(b::GramBlock)
     return b.U === nothing ? length(b.basis) : size(b.U, 2) ÷ b.ncomp
 end
 
+"""
+Sparse coefficient maps for one polynomial condition. The rows of `C` and
+`A` are indexed by `monos`. `C` acts on the original decisions and `A`
+on the reduced decisions, with any row scaling included in `A`.
+`blocks` and `eqmults` specify bases for SOS and free multipliers.
+"""
 mutable struct ConditionIR{T,B}
     name::String
     sense::Symbol                                 # :ge or :eq
@@ -85,6 +91,11 @@ struct PassRecord
     data::Dict{Symbol,Any}
 end
 
+"""
+Intermediate representation shared by compiler passes. `conditions` stores
+the sparse maps and certificate data. The lift `H` maps a reduced decision
+vector with a leading 1 back to the original decisions.
+"""
 mutable struct ProblemIR{T,B}
     nvars::Int
     nstates::Int

@@ -46,9 +46,16 @@ _bfmat(X) = BigFloat.(JuMP.value.(X))
 """
     check_certificate(m; prec = 256) -> NamedTuple
 
-A-posteriori numerical screen of the current solution (see the file header):
-returns `screened, coverage = (checked, total, skipped), resid_inf, resid_rel,
-unabsorbed, min_eig_gram, min_eig_param, absorb_ratio, blocks, notes`.
+Screen the current solution numerically. Recompute covered coefficient residuals
+with `prec` bits of precision and estimate one correction for the Gram blocks
+and shared auxiliary-function coefficients.
+
+The `screened` flag requires full `coverage` and a correction within the Gram
+margins. The correction and eigenvalue computations use floating-point arithmetic.
+`coverage` contains `checked`, `total` and `skipped`. Orbit-representative rows,
+symmetry-adapted blocks and equality multipliers fall outside coverage.
+The result also contains `resid_inf`, `resid_rel`, `unabsorbed`, `min_eig_gram`,
+`min_eig_param`, `absorb_ratio`, `blocks` and `notes`.
 """
 function check_certificate(m; prec::Int = 256)
     cp = compiled(m)

@@ -28,7 +28,7 @@ struct Tangent <: FibreKind
     x::Vector{AuxVar}
 end
 
-"`Compound(x, k)`: fibre z ∈ Λᵏ (dimension C(n,k)) with ż = Df^[k](x)·z (additive compound)."
+"`Compound(x, k)` constructs a fibre on the kth exterior power. Its generator is the kth additive compound of the Jacobian, and its dimension is `binomial(length(x), k)`."
 struct Compound <: FibreKind
     x::Vector{AuxVar}
     k::Int
@@ -123,12 +123,13 @@ end
 
 # ------------------------------------------------------------------ declaration
 """
-    fibre!(m, Tangent(x); name = :w)
-    fibre!(m, Compound(x, k); domain = ProjectiveSphere(), name = :z) -> Vector{AuxVar}
+    fibre!(m, kind; domain = nothing, name = :z)
 
-Declare a fibre group carried by the state flow. Call after `state!` and before
-`time!`. With `domain = ProjectiveSphere()`, `Lie` uses the projected field and
-conditions must be imposed on `Ω × fibre_domain(z)`.
+Declare a fibre group carried by the state flow and return its variables as
+a vector-like object. Use `Tangent(x)` for tangent dynamics or `Compound(x, k)`
+for the kth exterior power. Call after `state!` and before `time!`. With
+`domain = ProjectiveSphere()`, `Lie` uses the projected field and the domain
+for a condition is `Ω × fibre_domain(z)`.
 """
 function fibre!(m, kind::FibreKind; domain = nothing, name::Symbol = :z)
     p = aux(m)
@@ -164,6 +165,7 @@ struct FibreNorm
     vars::Vector{Int}
     power::Int
 end
+"Return the squared fibre norm as an ansatz denominator. Use `A / q(z)^r` for an ansatz homogeneous of degree `2r` in `z` on the projective sphere."
 q(z::AbstractVector{AuxVar}) = FibreNorm([v.index for v in z], 1)
 Base.:^(n::FibreNorm, r::Integer) = FibreNorm(n.vars, n.power * r)
 KnownPoly(n::FibreNorm) = KnownPoly(sum((KP(mono(KMono, v, v), one(QQ)) for v in n.vars); init = KP())^n.power)
@@ -173,8 +175,9 @@ KnownPoly(n::FibreNorm) = KnownPoly(sum((KP(mono(KMono, v, v), one(QQ)) for v in
 
 The growth rate zᵀA(x)z/|z|² of a projective fibre, written as zᵀA(x)z (they
 agree on the sphere where conditions on `fibre_domain(z)` live). For
-`Compound(x, k)` it is the instantaneous growth of k-volumes, whose time
-averages are sums of the top k Lyapunov exponents.
+`Compound(x, k)` it is the instantaneous growth of k-volumes. Bounding its
+long-time average over all fibre directions bounds the sum of the top k
+Lyapunov exponents.
 """
 function growth(z::AbstractVector{<:AuxVar})
     z isa FibreVars || throw(ArgumentError("growth(z): z must be the fibre variables returned by fibre!"))
@@ -203,6 +206,7 @@ Base.getindex(z::FibreVars, i::Int) = z.vars[i]
 struct FibreDomain
     vars::Vector{Int}
 end
+"Return the unit-sphere domain of the fibre variables `z`. Combine with a state set as `S × fibre_domain(z)` using `×` from LinearAlgebra."
 fibre_domain(z::AbstractVector{AuxVar}) = FibreDomain([v.index for v in z])
 _sphere_eq(F::FibreDomain) = KnownPoly(1) - KnownPoly(FibreNorm(F.vars, 1))
 LinearAlgebra.cross(S::BasicSet, F::FibreDomain) = BasicSet(copy(S.ineqs), [S.eqs; _sphere_eq(F)])

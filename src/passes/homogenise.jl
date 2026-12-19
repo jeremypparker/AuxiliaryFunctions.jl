@@ -19,6 +19,7 @@
 # c.info[:row_transforms] for the verifier: the original identity is the
 # homogenised one modulo (q − 1).
 
+"Homogenize eligible even conditions on a sphere. Set `extra` to multiply the result by additional powers of the squared norm."
 Base.@kwdef struct Homogenise <: AbstractPass
     extra::Int = 0          # extra powers of q (certificate q^extra·P; s ≥ r+1 in report 14)
 end

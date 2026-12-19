@@ -9,10 +9,12 @@
 # `@time` is not exported because it would clash with `Base.@time`; it is
 # available qualified as `AuxiliaryFunctions.@time`.
 
+"Bind `x` to the states of `dyn` with `@state m x dyn`. See [`state!`](@ref)."
 macro state(m, x, dyn)
     return :($(esc(x)) = state!($(esc(m)), $(esc(dyn)); name = $(QuoteNode(x))))
 end
 
+"Bind `t` to the time variable with `@timevar m t T`. See [`time!`](@ref)."
 macro timevar(m, t, T)
     return :($(esc(t)) = time!($(esc(m)), $(esc(T)); name = $(QuoteNode(t))))
 end
@@ -20,10 +22,12 @@ macro time(m, t, T)
     return :($(esc(t)) = time!($(esc(m)), $(esc(T)); name = $(QuoteNode(t))))
 end
 
+"Declare `V` with `@auxfunction m V ansatz`. See [`auxfunction!`](@ref)."
 macro auxfunction(m, V, ansatz)
     return :($(esc(V)) = auxfunction!($(esc(m)), $(QuoteNode(V)), $(esc(ansatz))))
 end
 
+"Add a condition with `@condition(m, expr ≥ 0, on = S, degree = D)`. See [`condition!`](@ref)."
 macro condition(m, ex, args...)
     kws = Expr[]
     rest = collect(args)

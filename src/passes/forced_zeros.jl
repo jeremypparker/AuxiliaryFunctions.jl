@@ -273,6 +273,7 @@ function forced_zeros!(m, hint)
     return hint
 end
 
+"Declare candidate forced zeros with `@forced_zeros m hint`. See [`forced_zeros!`](@ref)."
 macro forced_zeros(m, hint)
     return :(forced_zeros!($(esc(m)), $(esc(hint))))
 end
@@ -282,6 +283,7 @@ _candidates(ir, pts::AbstractVector) = [QExt[QExt(v) for v in p] for p in pts]
 
 # ---------------------------------------------------------------- pass
 
+"Restrict Gram matrices to exact faces after verifying candidate zeros from [`forced_zeros!`](@ref)."
 Base.@kwdef struct ForcedZeros <: AbstractPass
     maxbasis::Int = 5000
 end
@@ -471,12 +473,13 @@ function _lower_face_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof, Ir
 end
 
 """
-    set_gram_scales!(m, X) -> scales
+    set_gram_scales!(m, scales) -> scales
 
-Gram-diagonal balancing for the next compile of a model with the same structure:
-given Gram values `X[(condition name, block index)]` (e.g. from `gram_scales_from(m)`
-on a solved model), store log2 scales k with face-basis rows multiplied by 2^k so the
-new Gram diagonal is ≈ 1. Exact (a congruence); applied by `ForcedZeros`.
+Before compilation, store basis scales or transforms for the `ForcedZeros`
+pass. Use a dictionary keyed by `(condition name, block index)`. Values are
+integer log₂ scales from [`gram_scales_from`](@ref) or rational basis transforms
+from [`gram_transforms_from`](@ref), typically taken from a solved model with
+the same Gram block structure. The pass applies an exact basis change.
 """
 function set_gram_scales!(m, scales::Dict)
     aux(m).options[:gram_scales] = scales

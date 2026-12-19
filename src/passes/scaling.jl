@@ -20,6 +20,7 @@
 # scales give an exactly equivalent problem. If the simulation blows up or
 # would be too expensive, no scaling is applied.
 
+"Scale variables and balance decision columns by powers of two. Set `scales` to `:auto`, `:gram`, a vector of log₂ scales, or `nothing` for column balancing alone."
 Base.@kwdef struct Scaling <: AbstractPass
     scales::Any = :auto          # :auto, a vector of log2 scales per variable, or nothing
     minlog2::Int = -4

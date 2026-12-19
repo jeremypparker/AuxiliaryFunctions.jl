@@ -19,6 +19,7 @@
 # (eigenvectors of a random combination of the orbit's generator matrices), so
 # the emitted block-diagonalisation is numerical. Rows remain exact.
 
+"Construct character or Wedderburn Gram blocks for non-diagonal signed-permutation groups using numerical adapted bases."
 Base.@kwdef struct SymmetryBlocks <: AbstractPass
     seed::Int = 3
 end

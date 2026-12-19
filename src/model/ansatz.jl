@@ -24,6 +24,7 @@ Poly(v::AuxVar; deg) = Poly([v]; deg = deg)
 struct SpanAnsatz <: Ansatz
     polys::Vector{KnownPoly}
 end
+"Build an ansatz from known polynomials. Supply them as separate arguments or as a vector."
 Span(ps...) = SpanAnsatz(KnownPoly[KnownPoly(p) for p in ps])
 Span(ps::AbstractVector) = SpanAnsatz(KnownPoly[KnownPoly(p) for p in ps])
 
@@ -32,6 +33,7 @@ struct BernsteinAnsatz <: Ansatz
     t::Int
     d::Int
 end
+"Build the degree-`d` Bernstein basis on the interval declared by [`time!`](@ref)."
 Bernstein(t::AuxVar, d::Integer) = BernsteinAnsatz(t.index, d)
 
 "Direct sum A ⊕ B: concatenated element lists."
@@ -43,9 +45,11 @@ struct TensorAnsatz <: Ansatz
     a::Ansatz
     b::Ansatz
 end
+"Combine two ansätze by concatenating their basis elements, `A ⊕ B`."
 ⊕(a::Ansatz, b::Ansatz) = SumAnsatz(Ansatz[_parts(a)..., _parts(b)...])
 _parts(a::SumAnsatz) = a.parts
 _parts(a::Ansatz) = (a,)
+"Build a tensor-product ansatz `A ⊗ B` from all pairwise products of basis elements."
 ⊗(a::Ansatz, b::Ansatz) = TensorAnsatz(a, b)
 
 ansatz_degree(a::PolyAnsatz) = maximum(a.degs; init = 0)
