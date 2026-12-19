@@ -47,6 +47,7 @@ include("passes/symmetry_blocks.jl")
 include("passes/homogenise.jl")
 include("passes/ideals.jl")
 include("passes/free_homogeneous.jl")
+include("passes/term_sparsity.jl")
 include("passes/forced_zeros.jl")
 include("passes/param_faces.jl")
 
@@ -81,7 +82,7 @@ export @state, @timevar, @auxfunction, @condition
 export quad, gram_margin!, forced_zeros!, @forced_zeros, Equilibria, QExt, check_certificate, minimize_parameter!, set_gram_scales!, gram_scales_from, gram_transforms_from
 # compiler / pass API
 export ProblemIR, ConditionIR, GramBlock, AbstractPass, run_pass!, default_passes, reparametrize!,
-    CheckSymmetry, Cancellation, GramBasis, SymmetryBlocks, SignBlocks, Scaling, ForcedZeros, ParamFaces
+    CheckSymmetry, Cancellation, GramBasis, SymmetryBlocks, SignBlocks, Scaling, ForcedZeros, ParamFaces, TermSparsity
 # fibres, homogenisation, ideals
 export fibre!, @fibre, Tangent, Compound, ProjectiveSphere, fibre_domain, growth, q,
     Homogeneous, Even, Forced, forcing_circle, Homogenise, IdealReduce

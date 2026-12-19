@@ -44,7 +44,7 @@ function aux_lyapunov_hamiltonian(P, params; passes = nothing)
         passes = AbstractPass[CheckSymmetry(), Homogenise(), IdealReduce(weights = Dict(i => w for i in 4:6)),
                               Cancellation(), GramBasis(), SymmetryBlocks(), SignBlocks(), sc]
     end
-    set_passes!(m, passes)
+    set_passes!(m, with_term_sparsity(passes, params))
     degz = P.params.degz
     V = auxfunction!(m, :V, Poly(x; deg = 0:P.params.degx) ⊗ Homogeneous(z, degz) / q(z)^(degz ÷ 2))
     @variable(m, B)
@@ -143,7 +143,7 @@ function ham_shifted_setup(P, params)
             state_ansatz = Poly(x; deg = 0:degx)
         end
         append!(ps, [SymmetryBlocks(), SignBlocks(), Scaling(scales = zeros(Int, n))])
-        set_passes!(m, ps)
+        set_passes!(m, with_term_sparsity(ps, params))
         degq > degx && (state_ansatz = state_ansatz ⊕ Poly(x[1:3]; deg = (degx+1):degq))
         # The metric and cap of a position-only metric also hold on the energy projection.
         metric_set = mproj || support == :q ? qset : mball ? ballset : domain

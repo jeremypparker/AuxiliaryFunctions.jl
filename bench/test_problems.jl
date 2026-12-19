@@ -4,7 +4,7 @@ using Test, LinearAlgebra, Random
 
 const PROBDIR = joinpath(@__DIR__, "..", "examples", "problems")
 for f in ("common.jl", "lorenz_mean.jl", "lorenz96.jl", "kolmogorov.jl", "ks_galerkin.jl",
-          "barrier_time.jl", "lyapunov_sum.jl", "period_lorenz.jl", "lyapunov_hamiltonian.jl")
+          "barrier_time.jl", "lyapunov_sum.jl", "period_lorenz.jl", "lyapunov_hamiltonian.jl", "lorenz_chain.jl")
     include(joinpath(PROBDIR, f))
 end
 
@@ -268,5 +268,25 @@ end
         X = [1.3, -0.7, 20.0]
         F(X) = [10 * (X[2] - X[1]), X[1] * (28 - X[3]) - X[2], X[1] * X[2] - 8 / 3 * X[3]]
         @test eval_f(P.dynamics, X ./ 25) ≈ 3 .* F(X) ./ 25
+    end
+
+    @testset "P10 lorenz_chain" begin
+        for n in (2, 5), d in (2, 4)
+            P = lorenz_chain(n = n, degree = d)
+            check_common(P)
+            @test P.n == 3n && isempty(P.symmetries)
+        end
+        n = 5
+        P = lorenz_chain(n = n)
+        u = randn(Xoshiro(5), 3n)
+        x(i) = u[3i-2]; y(i) = u[3i-1]; z(i) = u[3i]
+        direct = reduce(vcat, [[10 * (y(i) - x(i)) + sum(x(j) - x(i) for j in (i - 1, i + 1) if 1 <= j <= n) + (i == 1),
+                                (26 + 2 * mod(i, 3)) * x(i) - y(i) - x(i) * z(i), x(i) * y(i) - 8 / 3 * z(i)] for i in 1:n])
+        @test eval_f(P.dynamics, u) ≈ direct
+        # no symmetry: neither the Lorenz sign flip nor the chain reflection
+        flip = vcat([[-1, -1, 1] for _ in 1:n]...)
+        @test !is_equivariant(P.dynamics, collect(1:3n), flip)
+        refl = vcat([[3(n + 1 - i) - 2, 3(n + 1 - i) - 1, 3(n + 1 - i)] for i in 1:n]...)
+        @test !is_equivariant(P.dynamics, refl, ones(Int, 3n))
     end
 end

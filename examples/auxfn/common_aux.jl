@@ -69,6 +69,25 @@ function aux_ansatz(P, vars, degs)
 end
 
 """
+    with_term_sparsity(passes, params) -> passes
+
+Insert `TermSparsity(mode = params.ts, steps = params.ts_steps, unknowns = params.ts_unknowns)`
+after `SignBlocks` (or before `Scaling`) when `params` has a `ts` key (`:block` or `:chordal`;
+`ts_steps` defaults to `nothing` = stabilisation). Otherwise return `passes` unchanged.
+"""
+function with_term_sparsity(passes, params)
+    haskey(params, :ts) || return passes
+    pl = collect(AbstractPass, passes === nothing ? default_passes() : passes)
+    tsp = TermSparsity(mode = params.ts, steps = get(params, :ts_steps, nothing),
+                       unknowns = get(params, :ts_unknowns, :restrict))
+    i = findfirst(x -> x isa SignBlocks, pl)
+    i === nothing && (i = something(findfirst(x -> x isa Scaling, pl), length(pl) + 1) - 1)
+    insert!(pl, i + 1, tsp)
+    return pl
+end
+const TS_KEYS = (:ts, :ts_steps, :ts_unknowns, :nosym)   # nosym = true: declare no symmetries
+
+"""
 Time-average (and :lyapunov) problems: B − Φ − Lie V ≥ 0 on Ω (upper) or
 Φ + Lie V − B ≥ 0 (lower).
 """
@@ -76,7 +95,8 @@ function aux_time_average(P, params; symmetries = true, passes = nothing)
     t0 = time()
     m = aux_model(params)
     x = state!(m, aux_dynamics(P))
-    symmetries && declare_symmetries!(m, P)
+    symmetries && !get(params, :nosym, false) && declare_symmetries!(m, P)
+    passes = with_term_sparsity(passes, params)
     passes === nothing || set_passes!(m, passes)
     V = auxfunction!(m, :V, aux_ansatz(P, x, 1:P.degree))
     @variable(m, B)
@@ -115,4 +135,4 @@ function aux_barrier(P, params; passes = nothing)
 end
 
 "Constructor keywords only (drop harness keys)."
-problem_kwargs(params) = (; (k => v for (k, v) in pairs(params) if !(k in (:time_limit, :threads)))...)
+problem_kwargs(params) = (; (k => v for (k, v) in pairs(params) if !(k in (:time_limit, :threads, TS_KEYS...)))...)

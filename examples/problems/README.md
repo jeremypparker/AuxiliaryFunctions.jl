@@ -173,6 +173,7 @@ described in `notes` only.
 | `barrier_time.jl` | barrier | `degree`, `T=2`, X0 disk | V(t,x) deg 2..20 on Ω×[0,T] | upper (max x) | simulation 1.698217 |
 | `lyapunov_sum.jl` | lyapunov | `system ∈ (:duffing, :lorenz)`, `k`, `degx`, `degz` | repo bases | upper | Duffing 0.887897; Lorenz 11.82772 (origin) |
 | `lyapunov_hamiltonian.jl` | lyapunov | `k ∈ 1:3`, `degx`, `degz`, `E=3` | repo Hamiltonian bases (even z) | upper | Benettin sums of top k LEs (chaotic sea) |
+| `lorenz_chain.jl` | time average | `n` (units, 3n states), `degree`, `observable ∈ (:z1, :x1sq)`, `κ=1` | V deg 2/4, global | upper | none (no symmetry; locally coupled control for term sparsity) |
 | `period_lorenz.jl` | period | `degree` = d → (d, d, 2d) | repo bases | lower (period) | 1.5586522 (shortest UPO) |
 
 `bench/test_problems.jl` checks every file: exact coefficients, quadratic/term forms agree,

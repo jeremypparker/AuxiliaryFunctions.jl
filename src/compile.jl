@@ -214,7 +214,8 @@ end
     stats(m) -> NamedTuple
 
 Size information about the compiled problem (for reports and benchmark rows):
-`n_psd_blocks, max_block, n_rows, n_dropped, n_decisions, n_reduced, build_s, lower_s, coefftype`.
+`n_psd_blocks, max_block, n_rows, n_dropped, n_decisions, n_reduced, build_s, lower_s, coefftype, lossy`.
+`lossy` lists the passes that may have weakened the bound (e.g. `TermSparsity` in `:chordal` mode).
 """
 function stats(m)
     cp = compiled(m)
@@ -225,7 +226,8 @@ function stats(m)
         n_rows = sum(c.nrows for c in cp.conditions; init = 0),
         n_dropped = sum(c.ndropped for c in cp.conditions; init = 0),
         n_decisions = length(cp.ir.dec) - 1, n_reduced = nreduced(cp.ir),
-        build_s = cp.build_seconds, lower_s = cp.lower_seconds, coefftype = cp.coefftype)
+        build_s = cp.build_seconds, lower_s = cp.lower_seconds, coefftype = cp.coefftype,
+        lossy = lossy_passes(cp.ir))
 end
 
 "Print a human-readable report of the compiled problem (IR, passes, block sizes)."
@@ -236,6 +238,8 @@ function report(io::IO, m)
         return
     end
     show(io, cp.ir)
+    lp = lossy_passes(cp.ir)
+    isempty(lp) || println(io, "  LOSSY passes (valid but possibly weaker bound): ", join(lp, ", "))
     for c in cp.conditions
         println(io, "  lowered ", c.name, ": ", c.nrows, " rows (", c.ndropped, " dependent dropped), blocks ",
             summarize_blocks(c.blocks))

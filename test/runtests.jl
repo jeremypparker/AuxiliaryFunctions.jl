@@ -16,7 +16,7 @@ const MOSEK_FREE = ("test_core.jl", "test_dynamics.jl", "test_model.jl", "test_l
     for f in ("test_core.jl", "test_dynamics.jl", "test_model.jl", "test_lowering.jl", "test_symmetry_blocks.jl",
               "test_fibres.jl", "test_period.jl", "test_wedderburn.jl", "test_orbit_build.jl", "test_integration.jl", "test_soundness.jl",
               "test_ks_headtail.jl", "test_ks_quartic_headtail.jl", "test_kolmo_headtail.jl",
-              "test_shifted.jl", "test_trace_threshold.jl")
+              "test_shifted.jl", "test_trace_threshold.jl", "test_term_sparsity.jl")
         (NO_MOSEK && !(f in MOSEK_FREE)) && continue
         include_isolated(joinpath(@__DIR__, f))
     end

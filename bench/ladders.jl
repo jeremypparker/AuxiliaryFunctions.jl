@@ -65,3 +65,26 @@ const LADDERS = [
         ((2, 0), (2, 2), (4, 0), (4, 2), (4, 4), (6, 2))]) for k in (1, 2, 3)]...,
     ("period_lorenz", "period_lorenz", [(degree = d,) for d in (3, 4, 5, 6, 7, 8, 9, 10)]),
 ]
+
+# Term sparsity (TermSparsity pass, opt-in; report 37). One ladder per mode so that a dense
+# memory kill does not stop the sparse ladders: dense (default passes), block (block closure to
+# stabilisation: exact), chordal (minimum-degree chordal extension to stabilisation: lossy).
+const TS_MODES = [("dense", (;)), ("block", (ts = :block,)), ("chordal", (ts = :chordal,))]
+const TS_LADDERS = [
+    [("lorenz96", "ts_l96_x1_d2_$tag", [merge((n = n, degree = 2, observable = :x1sq), kw) for n in (32, 64, 128, 256, 512)])
+     for (tag, kw) in TS_MODES]...,
+    [("lorenz96", "ts_l96_x1_d4_$tag", [merge((n = n, degree = 4, observable = :x1sq), kw) for n in (6, 8, 12, 16, 20, 24, 32)])
+     for (tag, kw) in [TS_MODES; ("block1", (ts = :block, ts_steps = 1))]]...,
+    [("lorenz_chain", "ts_chain_d2_$tag", [merge((n = n, degree = 2), kw) for n in (4, 8, 16, 32, 64, 128)])
+     for (tag, kw) in TS_MODES]...,
+    [("lorenz_chain", "ts_chain_d4_$tag", [merge((n = n, degree = 4), kw) for n in (2, 3, 4, 5, 6, 8, 10)])
+     for (tag, kw) in TS_MODES]...,
+    [("ks_galerkin", "ts_ks_d4_$tag", [merge((N = N, degree = 4), kw) for N in (8, 12, 16, 20, 24)])
+     for (tag, kw) in TS_MODES]...,
+    [("kolmogorov", "ts_kolmo_d2_$tag", [merge((kx = k, ky = k, degree = 2), kw) for k in (4, 5, 6, 8)])
+     for (tag, kw) in [("dense_sym", (;)); [(t, merge(kw, (nosym = true,))) for (t, kw) in TS_MODES]]]...,
+    # P8 shifted spectrum, quadratic metric U(x) on the ball (k = 2 ran out of memory dense, report 26)
+    [("lyapunov_hamiltonian", "ts_p8_shift_mball_$tag", [merge((k = k, degx = 2, degz = 0, formulation = :shifted, mball = true, nowarm = true), kw)
+        for k in (1, 2)]) for (tag, kw) in TS_MODES]...,
+]
+append!(LADDERS, TS_LADDERS)

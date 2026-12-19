@@ -50,3 +50,55 @@ false
 Pass order matters. Keep `GramBasis` when solving SOS inequalities, apply support reductions before it, and apply Gram-block reductions after it. For a one-off IR inspection, pass `passes` directly to `compile_ir`. Removing `SymmetryBlocks` disables adapted blocks. To disable orbit-representative rows as well, build the model without declaring the non-diagonal symmetry.
 
 The opt-in [`FreeHomogeneous`](@ref) pass marks conditions with homogeneous degree in variables absent from the domain generators. The shifted metric helpers install it automatically where needed.
+
+## Term sparsity (opt-in)
+
+[`TermSparsity`](@ref) is a TSSOS-style pass (Wang, Magron and Lasserre; for dynamical systems with unknown polynomials, Wang, Schlosser, Korda and Magron). It is not in `default_passes()`. Insert it after `SignBlocks` and before `Scaling` and `ForcedZeros`.
+
+For each Gram block it builds the *term-sparsity graph*: two basis monomials β, γ are adjacent when g·β·γ (g the block's localiser, reduced modulo ideal-mode equalities) has a monomial in the current support. The support starts from the data (constant column, columns of JuMP scalars, squares of the basis, equality-multiplier products). The coefficients of V and other unknowns are kept only once their column touches the support, and then their whole support joins it. Decisions never kept are fixed to zero. Each step adds the products inside every new block to the support, for `steps` steps or until nothing changes.
+
+* `mode = :block` uses connected components. At stabilisation the bound **equals** the dense one: rows outside the final support see only off-block Gram entries and dropped decisions, so zeroing them maps any dense certificate to a sparse one. With a finite `steps` it is a valid but possibly weaker bound. The bound improves monotonically with `steps`.
+* `mode = :chordal` uses the maximal cliques of a minimum-degree chordal extension. Cliques overlap and the pass is **lossy**: valid, possibly weaker bounds. Lossy runs are flagged in the pass log, in `report(m)` and in `stats(m).lossy`.
+
+Exact block closure usually reproduces the sign-symmetry blocks: on dense-triad Galerkin systems and on Lorenz-96 it finds nothing that `SignBlocks` did not. The chordal mode helps on locally coupled systems:
+
+```jldoctest termsparsity
+julia> using AuxiliaryFunctions, JuMP
+
+julia> n = 4; m = AuxModel();
+
+julia> x = state!(m, PolyDynamics(3n) do y   # an open chain of Lorenz units coupled through x
+           X(i) = y[3i-2]; Y(i) = y[3i-1]; Z(i) = y[3i]
+           reduce(vcat, [[10 * (Y(i) - X(i)) + sum(X(j) - X(i) for j in (i - 1, i + 1) if 1 <= j <= n) + (i == 1 ? 1 : 0),
+                          28 * X(i) - Y(i) - X(i) * Z(i), X(i) * Y(i) - 8 // 3 * Z(i)] for i in 1:n])
+       end);
+
+julia> V = auxfunction!(m, :V, Poly(x; deg = 1:2)); @variable(m, B);
+
+julia> condition!(m, B - x[3] - Lie(V) >= 0);
+
+julia> with(ts...) = [default_passes()[1:7]; ts...; default_passes()[8:end]];   # after SignBlocks
+
+julia> blocks(ir) = sort([length(b.basis) for b in ir.conditions[1].blocks]);
+
+julia> blocks(compile_ir(m; passes = with()))
+1-element Vector{Int64}:
+ 13
+
+julia> blocks(compile_ir(m; passes = with(TermSparsity())))      # exact: one component
+1-element Vector{Int64}:
+ 13
+
+julia> blocks(compile_ir(m; passes = with(TermSparsity(mode = :chordal))))   # lossy: overlapping cliques
+8-element Vector{Int64}:
+ 3
+ 3
+ 3
+ 3
+ 6
+ 6
+ 6
+ 6
+```
+
+`unknowns = :generic` keeps the full ansatz and uses the generic support instead of iterating the supports of the unknowns. The pass throws an `ArgumentError` on symmetry-adapted blocks, orbit-representative rows (non-diagonal symmetries) and forced-zero face blocks. To combine it with a non-diagonal symmetry, build the model without declaring the symmetry. `check_certificate` and the lowering treat overlapping clique blocks like any other blocks.
