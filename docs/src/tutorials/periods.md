@@ -6,7 +6,7 @@ For a nonconstant periodic trajectory, choose observations `w` and let `g = Lie.
 C g^\top Q g - (L_f g)^\top Q (L_f g) + L_f V \ge 0.
 ```
 
-Integration and the periodic Wirtinger inequality give `T ≥ 2π / √C` provided the integral of `gᵀQg` on the orbit is positive. For the unit harmonic oscillator, `w = x` and a positive definite `Q` give this property on every nonconstant orbit.
+Integration and the periodic Wirtinger inequality give `T ≥ 2π / √C` provided the integral of `gᵀQg` on the orbit is positive. This framework is due to [ParkerGoluskin2025Periods](@citet), who apply it to the Lorenz and Hénon–Heiles systems. For the unit harmonic oscillator, `w = x` and a positive definite `Q` give this property on every nonconstant orbit.
 
 ```@example period
 using AuxiliaryFunctions, JuMP, Clarabel

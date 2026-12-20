@@ -1,10 +1,10 @@
 # Lyapunov exponent sums
 
-The linearized dynamics on the `k`th exterior power describe the growth of `k`-dimensional volumes. Bounding their largest growth rate bounds the sum of the top `k` Lyapunov exponents. For a diagonal test system with rates −1, −2 and −4, the top-two sum is −3.
+The linearized dynamics on the `k`th exterior power describe the growth of `k`-dimensional volumes. Bounding their largest growth rate bounds the sum of the top `k` Lyapunov exponents. Both methods on this page follow [ParkerGoluskin2025LE](@citet), which extends the auxiliary-function bounds on the largest Lyapunov exponent of [OeriGoluskin2023](@citet) to sums of exponents and to the Lyapunov dimension. For a diagonal test system with rates −1, −2 and −4, the top-two sum is −3.
 
 ## Projective fibre
 
-[`Compound`](@ref) constructs the exterior-power dynamics. `ProjectiveSphere()` normalizes the direction, and `growth(z)` gives the instantaneous logarithmic growth on that sphere. Here the auxiliary function depends only on the fibre direction.
+[`Compound`](@ref) constructs the exterior-power dynamics. `ProjectiveSphere()` normalizes the direction, and `growth(z)` gives the instantaneous logarithmic growth on that sphere. This expresses the sum as a time average on an augmented system. Here the auxiliary function depends only on the fibre direction.
 
 ```@example projective
 using AuxiliaryFunctions, JuMP, Clarabel
@@ -29,7 +29,7 @@ round(value(B); digits = 3)
 
 ## Shifted metric
 
-Use a linear fibre for [`shifted_spectrum_bound`](@ref). It searches a range of shifts for a positive quadratic metric whose derivative along the shifted dynamics is negative. The setup callback supplies the fibre, the metric ansatz and the base domain.
+Use a linear fibre for [`shifted_spectrum_bound`](@ref). It searches a range of shifts for a positive quadratic metric whose derivative along the shifted dynamics is negative. This is the stability-based formulation of [ParkerGoluskin2025LE](@citet). The setup callback supplies the fibre, the metric ansatz and the base domain.
 
 ```@example shifted
 using AuxiliaryFunctions, JuMP, Clarabel

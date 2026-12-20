@@ -1,6 +1,8 @@
 # AuxiliaryFunctions.jl
 
-AuxiliaryFunctions.jl is a JuMP extension for computing sums-of-squares (SOS) bounds for polynomial ODEs. It supports time averages, barriers, sums of Lyapunov exponents, and lower bounds on periods. You write inequalities involving auxiliary functions and the package compiles them to a semidefinite program.
+AuxiliaryFunctions.jl is a JuMP extension [LubinEtAl2023](@cite) for computing sums-of-squares (SOS) bounds for polynomial ODEs. It supports time averages, barriers, sums of Lyapunov exponents, and lower bounds on periods. You write inequalities involving auxiliary functions and the package compiles them to a semidefinite program.
+
+The approach follows the auxiliary-function framework of [ChernyshenkoEtAl2014](@citet) and [FantuzziEtAl2016](@citet). Polynomial inequalities are replaced by SOS conditions, which are semidefinite constraints [Parrilo2003, Lasserre2001](@cite). The package compiles these to MathOptInterface [LegatEtAl2022](@cite) directly, instead of going through a general SOS layer such as SumOfSquares.jl [LegatEtAl2017](@cite).
 
 ## Installation
 
@@ -12,11 +14,11 @@ Pkg.add(url = "https://github.com/jeremypparker/AuxiliaryFunctions.jl.git")
 Pkg.add(["JuMP", "Clarabel"])
 ```
 
-`AuxModel` accepts any JuMP-compatible optimizer that supports the cones in the compiled problem. These examples use Clarabel.
+`AuxModel` accepts any JuMP-compatible optimizer that supports the cones in the compiled problem. These examples use Clarabel [GoulartChen2026](@cite). The repository's benchmarks use MOSEK [MOSEK](@cite).
 
 ## First bound
 
-Minimize an upper bound `B` on the long-time average of the Lorenz system's third coordinate.
+Minimize an upper bound `B` on the long-time average of the third coordinate of the Lorenz system [Lorenz1963](@cite).
 
 ```@example lorenz
 using AuxiliaryFunctions, JuMP, Clarabel
@@ -36,7 +38,7 @@ optimize!(m)
 round(value(B); digits = 3)
 ```
 
-The numerical bound is approximately 27. The two nonzero equilibria attain that value. See [Time averages](@ref) for the argument behind the inequality and a sparse quadratic example.
+The numerical bound is approximately 27. The two nonzero equilibria attain that value. [Goluskin2018](@citet) computes bounds of this kind on many time-averaged moments of the Lorenz system. See [Time averages](@ref) for the argument behind the inequality and a sparse quadratic example.
 
 ## Building these docs
 

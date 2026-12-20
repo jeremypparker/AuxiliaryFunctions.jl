@@ -2,7 +2,7 @@
 
 ## Avoiding an unsafe set
 
-For `ẋ = -x`, start in `|x| ≤ 1/2` and exclude `|x| ≥ 1`. An auxiliary function `V` starts at or below zero, stays nonincreasing, and is at least one on the unsafe set. A feasibility solve finds its coefficients.
+For `ẋ = -x`, start in `|x| ≤ 1/2` and exclude `|x| ≥ 1`. An auxiliary function `V` starts at or below zero, stays nonincreasing, and is at least one on the unsafe set. Such a function is a barrier certificate [PrajnaJadbabaie2004](@cite). A feasibility solve finds its coefficients.
 
 ```@example barrier
 using AuxiliaryFunctions, JuMP, Clarabel
@@ -21,7 +21,7 @@ termination_status(m)
 
 ## Bounding a terminal state
 
-For `ẋ = 1` and `|x(0)| ≤ 1/4`, bound `x(1)` with a time-dependent function. `at` fixes time at an endpoint, and `∂t(V) + Lie(V)` is the derivative along a trajectory. The three inequalities give `x(1) ≤ V(1, x(1)) ≤ V(0, x(0)) ≤ B`.
+For `ẋ = 1` and `|x(0)| ≤ 1/4`, bound `x(1)` with a time-dependent function. `at` fixes time at an endpoint, and `∂t(V) + Lie(V)` is the derivative along a trajectory. The three inequalities give `x(1) ≤ V(1, x(1)) ≤ V(0, x(0)) ≤ B`. [FantuzziGoluskin2020](@citet) use such time-dependent auxiliary functions to bound the largest value of an observable along trajectories over a finite or infinite time interval.
 
 ```@example terminal
 using AuxiliaryFunctions, JuMP, Clarabel
