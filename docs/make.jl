@@ -15,6 +15,7 @@ makedocs(
         "Home" => "index.md",
         "Tutorials" => [
             "Time averages" => "tutorials/time-averages.md",
+            "Linear symmetry" => "tutorials/symmetry.md",
             "Barriers and reachability" => "tutorials/barriers.md",
             "Lyapunov exponent sums" => "tutorials/lyapunov.md",
             "Periods and parameter search" => "tutorials/periods.md",

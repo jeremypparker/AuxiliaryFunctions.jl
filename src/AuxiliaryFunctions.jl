@@ -21,6 +21,7 @@ include("core/dynamics.jl")
 include("core/operators.jl")
 include("core/symmetry.jl")
 include("core/group.jl")          # uses GF2Span (passes/symmetry.jl) at run time only
+include("core/linear_action.jl")
 
 include("model/ansatz.jl")
 include("model/expressions.jl")
@@ -46,6 +47,7 @@ include("passes/gram_scaling.jl")
 include("passes/symmetry_blocks.jl")
 include("passes/homogenise.jl")
 include("passes/ideals.jl")
+include("passes/linear_symmetry.jl")
 include("passes/free_homogeneous.jl")
 include("passes/term_sparsity.jl")
 include("passes/forced_zeros.jl")
@@ -72,7 +74,7 @@ the exact decision lift when reducing the decision space.
 # modelling API
 export AuxModel, state!, time!, auxfunction!, condition!, symmetry!, set_passes!
 export replay_dropped, dropped_rows_ok
-export QuadraticDynamics, PolyDynamics, SignedPerm, SignSymmetry
+export QuadraticDynamics, PolyDynamics, SignedPerm, SignSymmetry, LinearAction
 export Poly, Span, Bernstein, ⊕, ⊗
 export Lie, ∂t, at
 export FreeSet, BasicSet, Ball, Interval

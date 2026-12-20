@@ -18,13 +18,13 @@ mutable struct AuxProblem
     interval::Union{Nothing,Tuple{QQ,QQ}}
     functions::Vector{AuxFunction}
     conditions::Vector{AuxCondition}
-    symmetries::Vector{SignedPerm}
+    symmetries::Vector{SymmetryGenerator}
     passes::Any                      # nothing = default_passes()
     options::Dict{Symbol,Any}
     compiled::Any                    # CompiledProblem after compile!
 end
 AuxProblem() = AuxProblem(AuxVar[], 0, nothing, 0, nothing, AuxFunction[], AuxCondition[],
-    SignedPerm[], nothing, Dict{Symbol,Any}(), nothing)
+    SymmetryGenerator[], nothing, Dict{Symbol,Any}(), nothing)
 
 function add_variables!(p::AuxProblem, n::Integer, name::Symbol)
     start = length(p.vars)
@@ -122,12 +122,12 @@ end
 """
     symmetry!(m, g)
 
-Declare a symmetry of the problem: a `SignedPerm`, or a vector of signs for the
-state variables (diagonal sign change). The compiler Reynolds-averages the
+Declare a finite-group generator, either a `SignedPerm`, a [`LinearAction`](@ref),
+or a vector of signs for the state variables (diagonal sign change). The compiler Reynolds-averages the
 function-valued decisions over the generated group and checks exactly that the
 reduced problem is invariant (an error is thrown otherwise).
 """
-function symmetry!(m, g::SignedPerm)
+function symmetry!(m, g::SymmetryGenerator)
     p = aux(m)
     _check_open(p)
     push!(p.symmetries, g)

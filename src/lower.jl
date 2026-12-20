@@ -110,7 +110,10 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         ogroup = ogens === nothing ? nothing : get(c.info, :orbit_group, nothing)
         ogens !== nothing && ogroup === nothing && (ogroup = SymGroup(ogens; nvars = ir.nvars))
         ccache = ogroup === nothing ? nothing : CanonCache{B}(ogroup)
-        isrep(m) = ogens === nothing ? true : AuxiliaryFunctions.isrep(ccache, m)
+        LG = get(c.info, :linear_rows, nothing)
+        linear_rows, pivots = LG === nothing ? (nothing, nothing) : linear_row_map(c, LG)
+        isrep(m) = pivots !== nothing ? m in pivots :
+            ogens === nothing || AuxiliaryFunctions.isrep(ccache, m)
         # entries: (row, column key, value); column key: Int ≥ 1 → MOI var position in `vars`, 0 → constant
         vars = MOI.VariableIndex[]
         varpos = Dict{MOI.VariableIndex,Int}()
@@ -187,14 +190,16 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                         end
                     end
                 else
-                    nfr === nothing || error("internal: ideal normal forms with symmetry-adapted blocks")
+                    nfr === nothing || linear_rows !== nothing || error("internal: ideal normal forms with orbit blocks")
                     tvar === nothing || error("gram_margin! is not supported with symmetry-adapted blocks")
-                    _lower_adapted_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes, paircache, w)
+                    _lower_adapted_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes, paircache, w; linear_rows)
                 end
             end
             for (k, basis) in enumerate(c.eqmults)
                 h = c.equalities[k]
-                if ogens === nothing
+                if linear_rows !== nothing
+                    _lower_linear_multipliers!(model, h, basis, linear_rows, mvars, rowof, posof, Ir, Jc, Vv, Vp, w)
+                elseif ogens === nothing
                     for β in basis
                         λ = JuMP.@variable(model, base_name = "λ"); push!(mvars, λ)
                         vi = posof(JuMP.index(λ))
@@ -337,24 +342,24 @@ end
 
 """
 Lower a symmetry-adapted block: σ = mᵀ(U H U*)m (+ conjugate for Hermitian blocks).
-Only products landing on orbit representatives are matched (Q is invariant).
+Signed-permutation blocks match orbit representatives. Linear-action blocks
+apply the exact projected row map after assembling the Gram coefficients.
 """
 function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows,
-        grams, bsizes, paircache, w) where {B}
+        grams, bsizes, paircache, w; linear_rows = nothing) where {B}
     basis = blk.basis
     U = blk.U
     # ordered pairs (a, b) whose product (times a localiser term) is a representative
     pairs = get!(paircache, (basis, g)) do
-        bset = Dict(m => i for (i, m) in enumerate(basis))
         out = Tuple{Int,Int,PackedMono{B},Float64}[]
         for a in eachindex(basis), b in eachindex(basis)
             mab = monomul(basis[a], basis[b], w)
             if g === nothing
-                isrep(mab) && push!(out, (a, b, mab, 1.0))
+                (linear_rows !== nothing || isrep(mab)) && push!(out, (a, b, mab, 1.0))
             else
                 for (γ, gc) in g.terms
                     gm = monomul(γ, mab, w)
-                    isrep(gm) && push!(out, (a, b, gm, Float64(gc)))
+                    (linear_rows !== nothing || isrep(gm)) && push!(out, (a, b, gm, Float64(gc)))
                 end
             end
         end
@@ -384,11 +389,17 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
             yvar = (p, q) -> JuMP.index(_onevar(imag(H[min(p, q), max(p, q)])))   # Y_pq for p < q
         end
     end
-    acc = Dict{Tuple{Int,Int},Float64}()        # (row, var position) => coefficient
+    raw_monos = PackedMono{B}[]
+    raw_ids = Dict{PackedMono{B},Int}()
+    raw_rowof(m) = get!(raw_ids, m) do
+        push!(raw_monos, m)
+        length(raw_monos)
+    end
+    acc = Dict{Tuple{Int,Int},Float64}()        # (row, variable position) => coefficient
     for (a, b, prod, gc) in pairs
         ia, va = rowsU[a]; ib, vb = rowsU[b]
         (isempty(ia) || isempty(ib)) && continue
-        r = rowof(prod)
+        r = linear_rows === nothing ? rowof(prod) : raw_rowof(prod)
         for (pp, up) in zip(ia, va), (qq, uq) in zip(ib, vb)
             cp, p = divrem(pp - 1, k); cq, q = divrem(qq - 1, k)
             cp == cq || continue
@@ -408,8 +419,34 @@ function _lower_adapted_block!(model, blk::GramBlock{B}, g, isrep, rowof, posof,
     end
     for ((r, vi), v) in acc
         abs(v) < 1e-14 && continue
-        push!(Ir, r); push!(Jc, vi); push!(Vv, v); push!(Vp, zero(ModP))
-        push!(inexact_rows, r)
+        if linear_rows === nothing
+            push!(Ir, r); push!(Jc, vi); push!(Vv, v); push!(Vp, zero(ModP))
+            push!(inexact_rows, r)
+        else
+            for (m, c) in linear_rows[raw_monos[r]]
+                i = rowof(m)
+                push!(Ir, i); push!(Jc, vi); push!(Vv, v * Float64(c)); push!(Vp, zero(ModP))
+                push!(inexact_rows, i)
+            end
+        end
+    end
+    return
+end
+
+function _lower_linear_multipliers!(model, h::SPoly{T,B}, basis, rows, mvars, rowof, posof, Ir, Jc, Vv, Vp, w) where {T,B}
+    pivots = Dict{PackedMono{B},SPoly{QQ,B}}()
+    for b in basis
+        p = SPoly{QQ,B}()
+        for (m, c) in h, (mm, cc) in rows[monomul(m, b, w)]
+            addto!(p, mm, QQ(c) * cc)
+        end
+        polynomial_pivot!(pivots, p) === nothing && continue
+        multiplier = JuMP.@variable(model, base_name = "lambda")
+        push!(mvars, multiplier)
+        vi = posof(JuMP.index(multiplier))
+        for (m, c) in p
+            push!(Ir, rowof(m)); push!(Jc, vi); push!(Vv, -Float64(c)); push!(Vp, -ModP(c))
+        end
     end
     return
 end

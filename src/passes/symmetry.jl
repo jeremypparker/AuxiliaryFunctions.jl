@@ -13,11 +13,9 @@
 "Check that the model's reduced coefficient columns and domain generators respect the declared symmetries."
 struct CheckSymmetry <: AbstractPass end
 
-function _poly_invariant(g::SignedPerm, p::SPoly)
-    return act(g, p) == p
-end
+_poly_invariant(g, p::SPoly) = is_invariant(g, p)
 
-function _columns_invariant(g::SignedPerm, c::ConditionIR{T,B}) where {T,B}
+function _columns_invariant(g, c::ConditionIR)
     A1 = param_matrix(c)
     return _columns_invariant(g, c, c.A) && (A1 === nothing || _columns_invariant(g, c, A1))
 end
@@ -34,6 +32,15 @@ function _columns_invariant(g::SignedPerm, c::ConditionIR{T,B}, A::SparseMatrixC
             r2 == 0 && return false
             get(col, r2, zero(T)) == (s == 1 ? v : -v) || return false
         end
+    end
+    return true
+end
+
+function _columns_invariant(g::LinearAction, c::ConditionIR{T,B}, A::SparseMatrixCSC) where {T,B}
+    action = MonoSubstitution(g, SPoly{T,B})
+    for j in axes(A, 2)
+        col = SPoly{T,B}(Dict(c.monos[rowvals(A)[k]] => nonzeros(A)[k] for k in nzrange(A, j)))
+        act(action, col) == col || return false
     end
     return true
 end

@@ -174,6 +174,11 @@ function _wd_orbit_pieces(img, Z, Pgens, rng)
         end
     end
     A ./= nG
+    return _wd_pieces(A, Z, Pgens)
+end
+
+function _wd_pieces(A, Z, Pgens)
+    k = size(A, 1)
     nA = norm(A)
     nA > 0 || return nothing
     F = eigen(Symmetric(A + A'))

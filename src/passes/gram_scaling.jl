@@ -65,18 +65,7 @@ function _gram_scales(ir::ProblemIR{T,B}, p) where {T,B}
         end
     end
     uf = Symmetric(N) \ b
-    # average over variable orbits of the declared symmetries
-    parent = collect(1:nv)
-    findr(i) = parent[i] == i ? i : (parent[i] = findr(parent[i]))
-    for g in ir.symmetries, i in 1:min(nv, length(g.perm))
-        a, bb = findr(i), findr(g.perm[i])
-        a == bb || (parent[a] = bb)
-    end
-    groups = Dict{Int,Vector{Int}}()
-    for i in 1:nv
-        push!(get!(() -> Int[], groups, findr(i)), i)
-    end
-    for (_, idx) in groups
+    for idx in action_components(ir.symmetries, nv)
         u[idx] .= clamp(round(Int, sum(uf[idx]) / length(idx)), p.minlog2_gram, p.maxlog2)
     end
     return u

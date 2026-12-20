@@ -19,7 +19,7 @@
 # (eigenvectors of a random combination of the orbit's generator matrices), so
 # the emitted block-diagonalisation is numerical. Rows remain exact.
 
-"Construct character or Wedderburn Gram blocks for non-diagonal signed-permutation groups using numerical adapted bases."
+"Construct numerical character or Wedderburn Gram blocks for finite signed-permutation or linear symmetry groups."
 Base.@kwdef struct SymmetryBlocks <: AbstractPass
     seed::Int = 3
 end
@@ -136,9 +136,12 @@ end
 function run_pass!(p::SymmetryBlocks, ir::ProblemIR{T,B}) where {T,B}
     @_timed_pass ir passname(p) begin
         gens = ir.symmetries
-        if isempty(gens) || all(is_diagonal, gens)
+        if has_linear_action(gens)
+            linear_symmetry_blocks!(ir, MersenneTwister(p.seed))
+        elseif isempty(gens) || all(is_diagonal, gens)
             ("skipped (no permutation symmetry declared)", (;))
         else
+            gens = SignedPerm[gens...]
             abelian = all(commute(g, h, ir.nvars) for g in gens, h in gens)
             G = nothing
             rng = MersenneTwister(p.seed)

@@ -53,7 +53,7 @@ and shared auxiliary-function coefficients.
 The `screened` flag requires full `coverage` and a correction within the Gram
 margins. The correction and eigenvalue computations use floating-point arithmetic.
 `coverage` contains `checked`, `total` and `skipped`. Orbit-representative rows,
-symmetry-adapted blocks and equality multipliers fall outside coverage.
+linear symmetry projections, symmetry-adapted blocks and equality multipliers fall outside coverage.
 The result also contains `resid_inf`, `resid_rel`, `unabsorbed`, `min_eig_gram`,
 `min_eig_param`, `absorb_ratio`, `blocks` and `notes`.
 """
@@ -113,6 +113,7 @@ function check_certificate(m; prec::Int = 256)
         skipped = String[]; checked = 0
         for (ci, c) in enumerate(ir.conditions)
             reason = c.sense == :eq ? (isempty(c.equalities) && isempty(c.blocks) ? nothing : "equality condition with multipliers") :
+                     haskey(c.info, :linear_rows) ? "linear symmetry projection and adapted Gram blocks" :
                      !isempty(c.equalities) ? "equality multipliers" :
                      any(b -> b.U !== nothing, c.blocks) ? "symmetry-adapted blocks" :
                      get(c.info, :orbit_rows, false) ? "orbit-representative rows" : nothing

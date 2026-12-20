@@ -102,7 +102,7 @@ function run_pass!(p::IdealReduce, ir::ProblemIR{T,B}) where {T,B}
         done = String[]
         for c in ir.conditions
             (c.sense == :ge && !isempty(c.equalities)) || continue
-            _nondiagonal(ir) && continue
+            is_orbit_rows(c) && continue
             idx = Int[]; leads = PackedMono{B}[]
             for (k, h) in enumerate(c.equalities)
                 iszero(h) && continue

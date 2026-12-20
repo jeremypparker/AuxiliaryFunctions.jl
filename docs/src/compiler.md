@@ -3,7 +3,7 @@
 ## From model to solution
 
 1. **Model.** Declare dynamics and auxiliary functions on an [`AuxModel`](@ref). `condition!` records polynomial identities and inequalities over semialgebraic sets. JuMP holds scalar and PSD decisions, parameters and objectives.
-2. **Intermediate representation.** [`compile_ir`](@ref) builds sparse affine maps from decisions to monomial coefficients. The coefficients are rational, including the exact binary values of floating-point input. Use fractions such as `8 // 3` for exact non-dyadic coefficients. The IR stores a lift from reduced to original decisions. Non-diagonal declared symmetries produce orbit-representative rows during the build.
+2. **Intermediate representation.** [`compile_ir`](@ref) builds sparse affine maps from decisions to monomial coefficients. The coefficients are rational, including the exact binary values of floating-point input. Use fractions such as `8 // 3` for exact non-dyadic coefficients. The IR stores a lift from reduced to original decisions. Non-diagonal signed permutations produce orbit-representative rows during the build.
 3. **Reduction.** The pass pipeline transforms the coefficient maps and builds Gram bases. Structural operations use rational or finite-field arithmetic where supported. Symmetry-adapted basis vectors in `SymmetryBlocks` use `Float64`.
 4. **Lower and solve.** [`compile!`](@ref) adds MOI equality and PSD constraints. It converts exact coefficients to `Float64` and equilibrates rows by powers of two. JuMP calls this automatically on the first solve. Lowering can drop rows that are dependent modulo a prime. The optimize hook replays those rows numerically and re-solves with all rows if the replay fails.
 5. **Inspect and check.** Use `stats(m)` and `report(m)` to inspect the compiled problem. Use `value(V)` to recover a numerical auxiliary function and `gram_values(m, i)` to inspect the solver's Gram variables for condition `i`. [Checking certificates](@ref) explains the numerical screen and its coverage.
@@ -20,7 +20,7 @@
 
 **GramBasis** picks the SOS bases. For global conditions it uses an outer approximation of half the Newton polytope and prunes basis elements forced to have zero diagonal. For conditions on sets it respects the degree budgets of the localizers and any applicable structure.
 
-**SymmetryBlocks** builds smaller character or Wedderburn blocks for declared signed permutations that move variables. It works with the orbit-representative rows constructed earlier.
+**SymmetryBlocks** builds smaller character or Wedderburn blocks for declared signed permutations that move variables. It works with the orbit-representative rows constructed earlier. Groups with a [`LinearAction`](@ref) generator use Wedderburn blocks and exact projection onto independent coefficient rows, including after ideal reduction. See [Linear symmetry in the Hénon–Heiles system](@ref).
 
 **SignBlocks** splits the remaining monomial Gram bases by sign symmetry, computed exactly from support parities over GF(2).
 

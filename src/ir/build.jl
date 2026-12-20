@@ -136,17 +136,32 @@ end
 Build exact columns for one condition: (monos, I, J, V) of expr, and for a
 parametric condition also (I₁, J₁, V₁) of E₁ on the same row map (else `nothing`).
 """
-function build_condition(ctx::BuildCtx{T,B}, cond::AuxCondition) where {T,B}
+function build_condition(ctx::BuildCtx{T,B}, cond::AuxCondition, linear_group = nothing) where {T,B}
     rowid = Dict{PackedMono{B},Int}()
     monos = PackedMono{B}[]
-    I, J, V = _build_columns!(ctx, cond.spec.expr, rowid, monos)
-    par = cond.parametric === nothing ? nothing : _build_columns!(ctx, cond.parametric, rowid, monos)
+    I, J, V = _build_columns!(ctx, cond.spec.expr, rowid, monos, linear_group, cond.name)
+    par = cond.parametric === nothing ? nothing : _build_columns!(ctx, cond.parametric, rowid, monos, linear_group, cond.name)
     return monos, I, J, V, par
 end
 
 "Exact (row, decision, coefficient) triplets of an affine expression; rows through the shared `rowid`/`monos`."
-function _build_columns!(ctx::BuildCtx{T,B}, expr::AuxAffine, rowid::Dict{PackedMono{B},Int}, monos::Vector{PackedMono{B}}) where {T,B}
+function _build_columns!(ctx::BuildCtx{T,B}, expr::AuxAffine, rowid::Dict{PackedMono{B},Int}, monos::Vector{PackedMono{B}},
+        linear_group = nothing, name = "") where {T,B}
     lt = linearize(ctx, expr)
+    if linear_group !== nothing
+        for k in linear_group.generators
+            A = linear_group.matrices[k]
+            g = MonoSubstitution(A, SPoly{T,B})
+            for (p, ops, _) in lt.funterms
+                act(g, p) == p ||
+                    throw(ArgumentError("linear symmetry does not preserve a known function multiplier in condition $name"))
+                for op in ops
+                    op isa SubstKernel && !_fixes_coordinate(A, op.var) &&
+                        throw(ArgumentError("linear symmetry does not commute with at() on a moved variable in condition $name"))
+                end
+            end
+        end
+    end
     I = Int[]; J = Int[]; V = T[]
     function emit!(col::Int, p::SPoly{T,B})
         for (m, c) in p.terms
@@ -239,6 +254,16 @@ function symmetrize_table(tab::ElementTable{T,B}, gens::Vector{SignedPerm}, cach
     return ElementTable{T,B}(atoms, els)
 end
 
+function symmetrize_table(tab::ElementTable{T,B}, R::LinearReynolds{T,B}) where {T,B}
+    atoms = SPoly{T,B}[]
+    pivots = Dict{PackedMono{B},SPoly{T,B}}()
+    for k in eachindex(tab.elements)
+        p = reynolds(R, element_poly(tab, k))
+        polynomial_pivot!(pivots, p) === nothing || push!(atoms, p)
+    end
+    return ElementTable{T,B}(atoms, [[i] for i in eachindex(atoms)])
+end
+
 "Even ceiling."
 _evenceil(d) = 2 * cld(max(d, 0), 2)
 
@@ -279,7 +304,19 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     dec = DecisionInfo()
     cache = OrbitCache{B}()
     orbit_mode = uses_orbit_rows(prob)
-    G = orbit_mode ? SymGroup(prob.symmetries; nvars = length(prob.vars)) : nothing
+    linear_mode = has_linear_action(prob.symmetries)
+    signed = linear_mode ? SignedPerm[] : SignedPerm[prob.symmetries...]
+    G = orbit_mode ? SymGroup(signed; nvars = length(prob.vars)) : nothing
+    LG = linear_mode ? LinearGroup(prob.symmetries; nvars = length(prob.vars)) : nothing
+    projection = linear_mode ? LinearReynolds(LG, SPoly{T,B}) : nothing
+    if linear_mode && prob.tvar != 0
+        all(A -> _fixes_coordinate(A, prob.tvar), LG.matrices) ||
+            throw(ArgumentError("linear symmetry must fix the time variable and act independently of time"))
+    end
+    if linear_mode && dyn !== nothing
+        equivariant(dyn, LG, T, PackedMono{B}) ||
+            throw(ArgumentError("declared linear symmetry is not a symmetry of the extended dynamics (equivariance fails); include the action on any moving fibre variables"))
+    end
     seeds = SeedTable{T,B}[]
     tables = ElementTable{T,B}[]
     offsets = Int[]
@@ -289,8 +326,10 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
         if orbit_mode
             tab, st = symmetrize_table_orbit(tab, G)
             push!(seeds, st)
+        elseif linear_mode
+            tab = symmetrize_table(tab, projection)
         else
-            tab = symmetrize_table(tab, prob.symmetries, cache)
+            tab = symmetrize_table(tab, signed, cache)
         end
         push!(tables, tab)
         push!(offsets, length(dec) - 1 + 1)   # element k ↦ decision offset + k
@@ -314,14 +353,14 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
             g, h = set_generators(c.set, prob.tvar)
             loc = [kp(ctx, x.p) for x in g]; eqs = [kp(ctx, x.p) for x in h]
             foreach(q -> _check_invariant(G, q, "the set of condition $(c.name)"), vcat(loc, eqs))
-            info = Dict{Symbol,Any}(:orbit_rows => true, :orbit_group => G, :orbit_gens => copy(prob.symmetries))
+            info = Dict{Symbol,Any}(:orbit_rows => true, :orbit_group => G, :orbit_gens => signed)
             par === nothing || _add_parameter!(info, c, _assemble_csc(par, length(monos), N))
             # A aliases C until the first reparametrisation (passes never mutate A or C in place)
             push!(conds, ConditionIR{T,B}(c.name, c.spec.sense, monos, C, C, loc, eqs,
                 c.degree === nothing ? 0 : c.degree, GramBlock{B}[], Vector{PackedMono{B}}[], info))
         end
     else
-        built = [build_condition(ctx, c) for c in prob.conditions]
+        built = [build_condition(ctx, c, LG) for c in prob.conditions]
         N = length(dec)
         for (c, (monos, I, J, V, par)) in zip(prob.conditions, built)
             C = sparse(I, J, V, length(monos), N)
@@ -337,7 +376,7 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
     H = sparse(1:N, 1:N, ones(T, N), N, N)
     return ProblemIR{T,B}(length(prob.vars), prob.nstates, prob.tvar, [v.name for v in prob.vars],
         dec, H, conds, funs, copy(prob.symmetries), PassRecord[], Dict{Symbol,Any}(:dynamics => prob.dynamics,
-            :interval => prob.interval,
+            :interval => prob.interval, :linear_group => LG,
             :forced_zeros => copy(get(prob.options, :forced_zeros, Any[])),
             :gram_scales => get(prob.options, :gram_scales, nothing)))
 end

@@ -31,8 +31,8 @@ The pass pipeline used by `compile!` unless `set_passes!` was called:
                        decisions; solve them exactly (kernel reparametrisation);
 3. `GramBasis`       — Newton-polytope half-degree bases (free conditions) or full
                        Putinar bases (conditions on sets);
-4. `SymmetryBlocks`  — character or Wedderburn blocks for declared signed permutations
-                       (rows on orbit representatives only);
+4. `SymmetryBlocks`  — character or Wedderburn blocks for declared finite groups
+                       (signed orbit rows or exact projected coefficient rows);
 5. `SignBlocks`      — exact GF(2) sign-symmetry block-diagonalisation (unadapted conditions);
 6. `Scaling`         — power-of-two variable scaling (exact congruence; conditioning);
 7. `ForcedZeros`     — declared forced zeros (`forced_zeros!`), verified exactly; Gram bases

@@ -65,18 +65,8 @@ function _ls_log2_scales(nv::Int, eqs, symmetries; λ = 1e-2, lo = -12, hi = 12)
         end
     end
     uf = Symmetric(N) \ b
-    parent = collect(1:nv)
-    findr(i) = parent[i] == i ? i : (parent[i] = findr(parent[i]))
-    for g in symmetries, i in 1:min(nv, length(g.perm))
-        a, c = findr(i), findr(g.perm[i])
-        a == c || (parent[a] = c)
-    end
     u = zeros(Int, nv)
-    groups = Dict{Int,Vector{Int}}()
-    for i in 1:nv
-        push!(get!(() -> Int[], groups, findr(i)), i)
-    end
-    for (_, idx) in groups
+    for idx in action_components(symmetries, nv)
         u[idx] .= clamp(round(Int, sum(uf[idx]) / length(idx)), lo, hi)
     end
     return u
@@ -98,6 +88,7 @@ end
 
 "Exact extra scaling x = 2^u y of an already scaled IR (rows, localisers, column balance)."
 function rescale!(ir::ProblemIR{T}, u::Vector{Int}) where {T}
+    _check_linear_scales(ir, u)
     for c in ir.conditions
         d = [_pow2(T, sum(e * u[i] for (i, e) in exponents(m); init = 0)) for m in c.monos]
         c.A = sparse(Diagonal(d)) * c.A

@@ -19,7 +19,7 @@
 # exactly here (the projection would otherwise silently symmetrise a
 # non-symmetric problem).
 
-uses_orbit_rows(p::AuxProblem) = any(g -> !is_diagonal(g), p.symmetries)
+uses_orbit_rows(p::AuxProblem) = !has_linear_action(p.symmetries) && any(g -> !is_diagonal(g), p.symmetries)
 
 "Seed table: element k of the symmetrised table equals factor[k] · R(seed element k)."
 struct SeedTable{T,B}

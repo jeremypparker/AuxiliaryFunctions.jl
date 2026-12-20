@@ -118,20 +118,8 @@ function _auto_scales(ir::ProblemIR, p::Scaling)
     rms = simulate_rms(dyn; maxwork = p.maxwork)
     rms === nothing && return u
     lr = log2.(max.(rms, 2.0^(p.minlog2 - 1)))
-    # average over orbits of the declared symmetries (variables permuted together)
     n = length(lr)
-    parent = collect(1:n)
-    findr(i) = parent[i] == i ? i : (parent[i] = findr(parent[i]))
-    for g in ir.symmetries, i in 1:min(n, length(g.perm))
-        g.perm[i] <= n || continue
-        a, b = findr(i), findr(g.perm[i])
-        a == b || (parent[a] = b)
-    end
-    groups = Dict{Int,Vector{Int}}()
-    for i in 1:n
-        push!(get!(() -> Int[], groups, findr(i)), i)
-    end
-    for (_, idx) in groups
+    for idx in action_components(ir.symmetries, n)
         v = sum(lr[idx]) / length(idx)
         u[idx] .= clamp(round(Int, v), p.minlog2, p.maxlog2)
     end
@@ -177,6 +165,7 @@ function run_pass!(p::Scaling, ir::ProblemIR{T,B}) where {T,B}
         else
             u = p.scales === :auto ? _auto_scales(ir, p) : p.scales === :gram ? _gram_scales(ir, p) : collect(Int, p.scales)
             length(u) == ir.nvars || throw(ArgumentError("Scaling: need $(ir.nvars) log2 scales"))
+            _check_linear_scales(ir, u)
             if all(iszero, u)
                 ir.options[:scales] = u
                 ("all scales 1", (; scales = u))

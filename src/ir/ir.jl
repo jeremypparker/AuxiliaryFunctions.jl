@@ -105,7 +105,7 @@ mutable struct ProblemIR{T,B}
     H::SparseMatrixCSC{T,Int}
     conditions::Vector{ConditionIR{T,B}}
     functions::Vector{FunctionIR{T,B}}
-    symmetries::Vector{SignedPerm}
+    symmetries::Vector{SymmetryGenerator}
     log::Vector{PassRecord}
     options::Dict{Symbol,Any}
 end

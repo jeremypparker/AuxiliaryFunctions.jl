@@ -39,7 +39,7 @@ function sphere_vars(h::SPoly{T,B}) where {T,B}
     return sort!(Z)
 end
 
-_nondiagonal(ir::ProblemIR) = any(g -> g.perm != 1:length(g.perm), ir.symmetries)
+_orbit_symmetry(ir::ProblemIR) = !has_linear_action(ir.symmetries) && any(g -> !is_diagonal(g), ir.symmetries)
 
 "Row transform: new rows = Σ_r (poly_r) ⊗ old row r; returns (monos′, R) with R sparse (new × old)."
 function _row_transform(monos::Vector{PackedMono{B}}, polys::Vector{SPoly{T,B}}) where {T,B}
@@ -75,7 +75,7 @@ function run_pass!(p::Homogenise, ir::ProblemIR{T,B}) where {T,B}
             c.sense == :ge || continue
             cands = findall(h -> sphere_vars(h) !== nothing, c.equalities)
             isempty(cands) && continue
-            if _nondiagonal(ir)
+            if _orbit_symmetry(ir)
                 push!(skipped, c.name * " (non-diagonal symmetry)")
                 continue
             end
@@ -84,11 +84,12 @@ function run_pass!(p::Homogenise, ir::ProblemIR{T,B}) where {T,B}
             k = findfirst(cands) do k
                 Zs = Set(sphere_vars(c.equalities[k]))
                 others = [c.localisers; c.equalities[setdiff(eachindex(c.equalities), k)]]
-                !any(g -> any(in(Zs), variables(g)), others) &&
+                all(g -> all(edge -> (first(edge) in Zs) == (last(edge) in Zs), action_edges(g)), ir.symmetries) &&
+                    !any(g -> any(in(Zs), variables(g)), others) &&
                     !any(r -> isodd(count(in(Zs), indices(c.monos[r]))), rows)
             end
             if k === nothing
-                push!(skipped, c.name * " (odd in the sphere variables, or they appear in other generators)")
+                push!(skipped, c.name * " (odd in sphere variables, mixed by symmetry, or used by other generators)")
                 continue
             end
             k = cands[k]
