@@ -1,6 +1,8 @@
 # Research certificates
 
-The repository's `research/` scripts use problem-specific decompositions with exact replay. A finite SOS on selected modes or sites is combined with an analytic estimate on the remaining variables, or with a flux identity that telescopes around a ring.
+The repository's `research/` scripts use problem-specific decompositions with exact replay. A finite SOS on selected modes or sites is combined with an analytic estimate on the remaining variables, or with a flux identity that telescopes around a ring. [GoluskinFantuzzi2019](@citet) bound mean energy of odd Kuramoto–Sivashinsky solutions by combining SOS on truncated ODE systems with analytical estimates on the omitted modes. [OlsonEtAl2021](@citet) bound heat transport in an eight-mode Galerkin truncation of convection by SOS.
+
+The systems are the Kuramoto–Sivashinsky equation [KuramotoTsuzuki1976, Sivashinsky1977](@cite), Kolmogorov flow [MeshalkinSinai1961](@cite) and the Lorenz–96 ring [Lorenz2006](@cite).
 
 | System | Result and code |
 |:--|:--|

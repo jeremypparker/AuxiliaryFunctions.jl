@@ -11,6 +11,8 @@ A Julia package for formulating **auxiliary-function methods** for ODEs and solv
 
 The target is ODEs with many variables at moderate degree, such as Galerkin truncations of PDEs.
 
+The methods for Lyapunov exponent sums and periods follow Parker & Goluskin ([arXiv:2510.14870](https://arxiv.org/abs/2510.14870), [arXiv:2510.13650](https://arxiv.org/abs/2510.13650)). The [references page](https://jeremypparker.github.io/AuxiliaryFunctions.jl/dev/references/) of the documentation lists the papers behind each method and example.
+
 You state the conditions with operators such as `Lie`, `∂t` and `growth`, acting on function-valued unknowns over semialgebraic sets. The package compiles them into a reduced conic program and solves it with any MathOptInterface solver.
 
 > **Status: research code.** The API will change. The package provides numerical SDP checks through `check_certificate`. The research scripts below also replay selected bounds in exact arithmetic.

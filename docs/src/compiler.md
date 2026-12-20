@@ -18,15 +18,15 @@
 
 **Cancellation** identifies rows outside the reachable Gram span and eliminates the corresponding linear constraints through an exact affine kernel. It also handles multiplier-free polynomial equalities.
 
-**GramBasis** picks the SOS bases. For global conditions it uses an outer approximation of half the Newton polytope and prunes basis elements forced to have zero diagonal. For conditions on sets it respects the degree budgets of the localizers and any applicable structure.
+**GramBasis** picks the SOS bases. For global conditions it uses an outer approximation of half the Newton polytope [Reznick1978](@cite) and prunes basis elements forced to have zero diagonal [Lofberg2009](@cite). For conditions on sets it respects the degree budgets of the localizers and any applicable structure.
 
-**SymmetryBlocks** builds smaller character or Wedderburn blocks for declared signed permutations that move variables. It works with the orbit-representative rows constructed earlier. Groups with a [`LinearAction`](@ref) generator use Wedderburn blocks and exact projection onto independent coefficient rows, including after ideal reduction. See [Linear symmetry in the Hénon–Heiles system](@ref).
+**SymmetryBlocks** builds smaller character or Wedderburn blocks for declared signed permutations that move variables [GatermannParrilo2004](@cite). It works with the orbit-representative rows constructed earlier. Groups with a [`LinearAction`](@ref) generator use Wedderburn blocks and exact projection onto independent coefficient rows, including after ideal reduction. See [Linear symmetry in the Hénon–Heiles system](@ref).
 
 **SignBlocks** splits the remaining monomial Gram bases by sign symmetry, computed exactly from support parities over GF(2).
 
 **Scaling** applies power-of-two variable scaling and balances decision columns to improve conditioning. The solver can also retry a stalled solve with scales estimated from a returned Gram diagonal.
 
-**ForcedZeros** restricts Gram matrices to faces determined by verified common zeros supplied through `forced_zeros!`. Orbit-representative rows are unsupported by this pass when forced-zero hints are present.
+**ForcedZeros** restricts Gram matrices to faces determined by verified common zeros supplied through `forced_zeros!`. This is a form of facial reduction [PermenterParrilo2018](@cite). Orbit-representative rows are unsupported by this pass when forced-zero hints are present.
 
 **ParamFaces** uses linear rows eliminated for all parameter values to identify exposed faces of user PSD matrices.
 
@@ -53,12 +53,12 @@ The opt-in [`FreeHomogeneous`](@ref) pass marks conditions with homogeneous degr
 
 ## Term sparsity (opt-in)
 
-[`TermSparsity`](@ref) is a TSSOS-style pass (Wang, Magron and Lasserre; for dynamical systems with unknown polynomials, Wang, Schlosser, Korda and Magron). It is not in `default_passes()`. Insert it after `SignBlocks` and before `Scaling` and `ForcedZeros`.
+[`TermSparsity`](@ref) is a TSSOS-style pass [WangMagronLasserre2021](@cite). [WangEtAl2023](@citet) extend term sparsity to SOS problems from dynamical systems. It is not in `default_passes()`. Insert it after `SignBlocks` and before `Scaling` and `ForcedZeros`.
 
 For each Gram block it builds the *term-sparsity graph*: two basis monomials β, γ are adjacent when g·β·γ (g the block's localiser, reduced modulo ideal-mode equalities) has a monomial in the current support. The support starts from the data (constant column, columns of JuMP scalars, squares of the basis, equality-multiplier products). The coefficients of V and other unknowns are kept only once their column touches the support, and then their whole support joins it. Decisions never kept are fixed to zero. Each step adds the products inside every new block to the support, for `steps` steps or until nothing changes.
 
 * `mode = :block` uses connected components. At stabilisation the bound **equals** the dense one: rows outside the final support see only off-block Gram entries and dropped decisions, so zeroing them maps any dense certificate to a sparse one. With a finite `steps` it is a valid but possibly weaker bound. The bound improves monotonically with `steps`.
-* `mode = :chordal` uses the maximal cliques of a minimum-degree chordal extension. Cliques overlap and the pass is **lossy**: valid, possibly weaker bounds. Lossy runs are flagged in the pass log, in `report(m)` and in `stats(m).lossy`.
+* `mode = :chordal` uses the maximal cliques of a minimum-degree chordal extension [WangMagronLasserre2021Chordal](@cite), as in chordal correlative sparsity [WakiEtAl2006](@cite). Cliques overlap and the pass is **lossy**: valid, possibly weaker bounds. Lossy runs are flagged in the pass log, in `report(m)` and in `stats(m).lossy`.
 
 The components of the block closure always refine the sign-symmetry classes, so `:block` only helps where `SignBlocks` misses structure. On Lorenz-96 and on Kuramoto–Sivashinsky it finds nothing new. On Kolmogorov flow without declared symmetries it recovers a wave-number grading exactly, but declaring the symmetries is faster still. The chordal mode helps when the dynamics *and* the ansatz of V are local and V has low degree. With large overlapping cliques it can be slower than the dense problem. The chordal mode on a chain of Lorenz units:
 

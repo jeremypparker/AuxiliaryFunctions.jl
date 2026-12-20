@@ -2,6 +2,7 @@
 AuxiliaryFunctions = "5b1d6f0e-2c4a-4f3e-9a51-7d3c8e2b4a10"
 Clarabel = "61c947e1-3e6d-4ee4-985a-eec8c727bd6e"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+DocumenterCitations = "daee34ce-89f3-4625-b898-19384cb65244"
 JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
 
 [sources]
@@ -10,4 +11,5 @@ AuxiliaryFunctions = {path = ".."}
 [compat]
 Clarabel = "0.11"
 Documenter = "1"
+DocumenterCitations = "1"
 JuMP = "1"
