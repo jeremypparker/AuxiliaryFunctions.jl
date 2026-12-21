@@ -35,8 +35,8 @@
 
 using Random: AbstractRNG, MersenneTwister
 
-struct IsoBlock
-    U::Matrix{ComplexF64}  # |basis| × (m*d); column (i-1)*m + c = component i of copy c
+struct IsoBlock{M<:AbstractMatrix{ComplexF64}}
+    U::M  # |basis| × (m*d); column (i-1)*m + c = component i of copy c
     m::Int                 # multiplicity = size of the shared Gram block H
     d::Int                 # dimension of the complex irrep
     hermitian::Bool        # false: U real, H real symmetric; true: H Hermitian, contributes 2·Re

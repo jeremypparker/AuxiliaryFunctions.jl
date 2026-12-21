@@ -96,6 +96,7 @@ function rescale!(ir::ProblemIR{T}, u::Vector{Int}) where {T}
         slope === nothing || (c.info[:param_A] = sparse(Diagonal(d)) * slope)
         c.localisers = [_scale_poly(g, u) for g in c.localisers]
         c.equalities = [_scale_poly(h, u) for h in c.equalities]
+        _rescale_linear_rows!(c, u)
         # forced-zero face bases (ForcedZeros): F·m(x) with x = 2^u y is F·D·m(y), D = diag(2^{u·β})
         for b in c.blocks
             b.F === nothing && continue

@@ -14,6 +14,7 @@
 struct CheckSymmetry <: AbstractPass end
 
 _poly_invariant(g, p::SPoly) = is_invariant(g, p)
+_poly_invariant(s::MonoSubstitution, p::SPoly) = act(s, p) == p
 
 function _columns_invariant(g, c::ConditionIR)
     A1 = param_matrix(c)
@@ -36,8 +37,10 @@ function _columns_invariant(g::SignedPerm, c::ConditionIR{T,B}, A::SparseMatrixC
     return true
 end
 
-function _columns_invariant(g::LinearAction, c::ConditionIR{T,B}, A::SparseMatrixCSC) where {T,B}
-    action = MonoSubstitution(g, SPoly{T,B})
+_columns_invariant(g::LinearAction, c::ConditionIR{T,B}, A::SparseMatrixCSC) where {T,B} =
+    _columns_invariant(MonoSubstitution(g, SPoly{T,B}), c, A)
+
+function _columns_invariant(action::MonoSubstitution{T,B}, c::ConditionIR{T,B}, A::SparseMatrixCSC) where {T,B}
     for j in axes(A, 2)
         col = SPoly{T,B}(Dict(c.monos[rowvals(A)[k]] => nonzeros(A)[k] for k in nzrange(A, j)))
         act(action, col) == col || return false
@@ -47,14 +50,17 @@ end
 
 function run_pass!(p::CheckSymmetry, ir::ProblemIR)
     @_timed_pass ir passname(p) begin
+        projection = get(ir.options, :linear_projection, nothing)
+        group = get(ir.options, :linear_group, nothing)
         for (gi, g) in enumerate(ir.symmetries), c in ir.conditions
+            action = g isa LinearAction && projection !== nothing ? projection.actions[group.generators[gi]] : g
             # conditions built on orbit representatives were checked at build time
             # (equivariant dynamics, invariant known data); their rows are not whole orbits
-            get(c.info, :orbit_rows, false) === true || _columns_invariant(g, c) ||
+            get(c.info, :orbit_rows, false) === true || _columns_invariant(action, c) ||
                 throw(ArgumentError("declared symmetry #$gi is not a symmetry of condition $(c.name): " *
                                     "check equivariance of the dynamics and invariance of the known data"))
             for q in vcat(c.localisers, c.equalities)
-                _poly_invariant(g, q) ||
+                _poly_invariant(action, q) ||
                     throw(ArgumentError("declared symmetry #$gi does not preserve the set of condition $(c.name)"))
             end
         end

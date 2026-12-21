@@ -60,9 +60,14 @@ end
 The auxiliary function is averaged over the declared group. The compiler
 closes the Gram basis under the action, uses the group's irreducible
 representations to split the PSD constraint, and matches independent
-coefficients of the averaged certificate. Gram basis vectors are computed
-numerically. The certificate checker reports these blocks as outside its
-coverage.
+coefficients of the averaged certificate. The dihedral action preserves the
+position degree and the momentum degree separately. The compiler caches
+the sparse action on each pair and uses exact character projections in each
+bidegree. The two components of the standard representation share one PSD
+block across all bidegrees. A change of basis within each bidegree improves
+the conditioning of these blocks. The energy equality also lets the compiler
+discard dependent copies modulo the ideal. The certificate checker reports these blocks as
+outside its coverage.
 
 ```@docs
 LinearAction

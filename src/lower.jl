@@ -111,7 +111,10 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         ogens !== nothing && ogroup === nothing && (ogroup = SymGroup(ogens; nvars = ir.nvars))
         ccache = ogroup === nothing ? nothing : CanonCache{B}(ogroup)
         LG = get(c.info, :linear_rows, nothing)
-        linear_rows, pivots = LG === nothing ? (nothing, nothing) : linear_row_map(c, LG)
+        linear_rows, pivots = LG === nothing ? (nothing, nothing) : get!(c.info, :linear_row_cache) do
+            linear_row_map(c, LG, ir.options[:linear_projection])
+        end
+        gram_cache = LG === nothing ? nothing : get!(Dict, c.info, :linear_gram_columns)
         isrep(m) = pivots !== nothing ? m in pivots :
             ogens === nothing || AuxiliaryFunctions.isrep(ccache, m)
         # entries: (row, column key, value); column key: Int ≥ 1 → MOI var position in `vars`, 0 → constant
@@ -192,7 +195,14 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
                 else
                     nfr === nothing || linear_rows !== nothing || error("internal: ideal normal forms with orbit blocks")
                     tvar === nothing || error("gram_margin! is not supported with symmetry-adapted blocks")
-                    _lower_adapted_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes, paircache, w; linear_rows)
+                    if linear_rows !== nothing && !blk.hermitian
+                        columns = get!(gram_cache, blk) do
+                            _real_linear_gram_columns(blk, g, linear_rows, pivots)
+                        end
+                        _lower_real_linear_block!(model, blk, columns, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes)
+                    else
+                        _lower_adapted_block!(model, blk, g, isrep, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes, paircache, w; linear_rows)
+                    end
                 end
             end
             for (k, basis) in enumerate(c.eqmults)
@@ -238,7 +248,6 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
             sparse(transpose(M + θ * P))
         end
         # dependent-row removal on the exact data (mod p), constant column last
-        rowsP = _modp_rows(nr, Ir, [j == 0 ? nv + 1 : j for j in Jc], Vp)
         # Rows with symmetry-adapted or parameter-dependent coefficients are kept unconditionally.
         exact_idx = [r for r in 1:nr if !(r in inexact_rows)]
         keep = trues(nr)
@@ -246,6 +255,7 @@ function lower!(model::JuMP.Model, ir::ProblemIR{T,B}) where {T,B}
         # Dependence modulo p does not certify rational dependence: dropped rows are replayed on
         # the solution (`replay_dropped`); `:drop_dependent_rows => false` keeps every row.
         if !isempty(exact_idx) && get(ir.options, :drop_dependent_rows, true)
+            rowsP = _modp_rows(nr, Ir, [j == 0 ? nv + 1 : j for j in Jc], Vp)
             k2, inconsistent = independent_rows(rowsP[exact_idx], nv + 1; constpos = nv + 1)
             keep[exact_idx] .= k2
         end
@@ -336,6 +346,66 @@ function _apply_param!(m, cref, param::ParamRows, θ::Float64)
             consts[i] = v
         end
         MOI.modify(backend, ci, MOI.VectorConstantChange(consts))
+    end
+    return
+end
+
+# Expand sparse adapted polynomial pairs by Gram variable. Cache the
+# localiser times the projected monomial, including its Float64 conversion.
+function _real_linear_gram_columns(blk::GramBlock{B}, g, rows, pivots) where {B}
+    M = PackedMono{B}
+    U = blk.U
+    ix, vals = rowvals(U), nonzeros(U)
+    d = blk.ncomp
+    k = size(U, 2) ÷ d
+    terms = g === nothing ? ((one(M), 1.0),) : [(m, Float64(c)) for (m, c) in g]
+    monos = sort!(collect(pivots))
+    rowid = Dict(m => i for (i, m) in enumerate(monos))
+    projected = Dict{M,Vector{Pair{Int,Float64}}}()
+    columns = Vector{Pair{M,Float64}}[]
+    w = MonoWork()
+    raw = SPoly{Float64,B}()
+    col = zeros(length(monos))
+    image_col = similar(col)
+    for q in 1:k, p in 1:q
+        empty!(raw.terms)
+        fill!(col, 0.0)
+        for comp in 0:d-1, a in nzrange(U, comp*k+p), b in nzrange(U, comp*k+q)
+            m = monomul(blk.basis[ix[a]], blk.basis[ix[b]], w)
+            addto!(raw, m, real(vals[a]) * real(vals[b]))
+        end
+        for (m, c) in raw
+            image = get!(projected, m) do
+                fill!(image_col, 0.0)
+                for (gamma, gc) in terms, (mm, cc) in rows[monomul(m, gamma, w)]
+                    image_col[rowid[mm]] += gc * Float64(cc)
+                end
+                [i => v for (i, v) in enumerate(image_col) if !iszero(v)]
+            end
+            for (i, cc) in image
+                col[i] += c * cc
+            end
+        end
+        push!(columns, [monos[i] => v for (i, v) in enumerate(col) if !iszero(v)])
+    end
+    return columns
+end
+
+function _lower_real_linear_block!(model, blk, columns, rowof, posof, Ir, Jc, Vv, Vp, inexact_rows, grams, bsizes)
+    k = blocksize(blk)
+    X = _psd_block(model, k)
+    push!(grams, X); push!(bsizes, k)
+    j = 0
+    for q in 1:k, p in 1:q
+        j += 1
+        isempty(columns[j]) && continue
+        vi = posof(JuMP.index(_gram_entry(X, p, q)))
+        scale = p == q ? -1.0 : -2.0
+        for (m, c) in columns[j]
+            r = rowof(m)
+            push!(Ir, r); push!(Jc, vi); push!(Vv, scale * c); push!(Vp, zero(ModP))
+            push!(inexact_rows, r)
+        end
     end
     return
 end
