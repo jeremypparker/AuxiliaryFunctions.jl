@@ -143,9 +143,11 @@ function lyapunov_hamiltonian(; k = 1, degx = 2, degz = 2, E = 3)
     ref = Any[]
     if E == 3 && k <= 3
         s = les.sums[k]
+        push!(ref, (value = 387 // 5000, kind = :attained,
+                    source = "Validated lower endpoint for the axial periodic orbit with one positive exponent and four zeros (axial_orbit_validated.jl)"))
         push!(ref, (value = s.min, kind = :estimate,
-                    source = "chaotic-sea sum of top $k LEs, Benettin/QR over $(les.n_ic) ICs, T = $(les.T): mean $(s.mean), " *
-                             "range [$(s.min), $(s.max)]; the minimum is used as the value no valid upper bound may cross"))
+                    source = "Finite-time Benettin/QR in the chaotic sea (report 25) from $(les.n_ic) ICs with T = $(les.T), " *
+                             "mean $(s.mean) and range [$(s.min), $(s.max)]"))
         haskey(HAM_NAIVE, (k, degx, degz)) && push!(ref, (value = HAM_NAIVE[(k, degx, degz)], kind = :bound,
             source = "naive SumOfSquares→MOSEK baseline (examples/naive/lyapunov_hamiltonian.jl), Float64"))
     end

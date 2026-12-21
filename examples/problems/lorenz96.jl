@@ -30,8 +30,10 @@ function lorenz96(; n = 8, degree = 2, F = 8, observable = :energy)
     ref = []
     if observable == :energy
         # ⟨Σx²⟩ = F⟨Σx⟩ ≤ F√(n⟨Σx²⟩) ⇒ ⟨Φ⟩ ≤ F²/2 from V = E alone.
-        push!(ref, (value = F^2 // 2, kind = :bound, source = "V=E plus Cauchy–Schwarz (analytic)"))
-        F == 8 && push!(ref, (value = 9.37, kind = :estimate, source = "DNS F=8, n=40, t∈[50,500] (n=8: 9.55); attractor value, far below the sharp bound 32"))
+        push!(ref, (value = F^2 // 2, kind = :sharp,
+                    source = "Equilibrium x_i = F saturates the energy-balance bound from Cauchy–Schwarz"))
+        F == 8 && n in (8, 40) && push!(ref, (value = n == 8 ? 9.55 : 9.37, kind = :estimate,
+                    source = "Time average on the attractor from DNS at F=8, n=$n, t∈[50,500]"))
     end
     make_problem(; name = "lorenz96", kind = :time_average, params = (; n, degree, F, observable),
         n, dynamics = dyn, observable = Φ, direction = :upper,
@@ -39,6 +41,5 @@ function lorenz96(; n = 8, degree = 2, F = 8, observable = :energy)
         conserved = [(name = "E=Σx²/2", poly = sumsq(1:n; c = 1 // 2), by = :quadratic)],
         symmetries = syms, reference = ref,
         notes = "Cyclic group Z_n (shift) is exact for :energy; the generator listed is the unit shift. " *
-                "No reflection symmetry. The uniform state x_i = F is an equilibrium with Φ = F²/2, so the " *
-                "sharp bound over all invariant measures is ≥ F²/2 = 32 for :energy — no SOS bound can go below it.")
+                "No reflection symmetry. For :energy the uniform equilibrium x_i = F attains the upper bound F²/2.")
 end

@@ -61,6 +61,7 @@ function lyapunov_sum(; system = :duffing, k = 1, degx = 4, degz = 2)
     else
         error("system")
     end
+    1 <= k <= nx || throw(ArgumentError("k must be in 1:$nx"))
     Df = [[pderiv(f[i], j) for j in 1:nx] for i in 1:nx]
     A, S = additive_compound(Df, k)
     m = length(S)
@@ -95,7 +96,12 @@ function lyapunov_sum(; system = :duffing, k = 1, degx = 4, degz = 2)
                     (3, 6, 0) => 1.184801201341233, (3, 6, 2) => 0.8878973025742678)
         haskey(hist, (k, degx, degz)) && push!(ref, (value = hist[(k, degx, degz)], kind = :bound,
             source = "Parker_Goluskin_LEs/duffing_spherical_projection.jl historical MOSEK objective"))
-        push!(ref, (value = 0.88789, kind = :sharp, source = "2510.14870 §3.1: bounds saturated by a periodic orbit (≈0.887897 for k=1,2,3)"))
+        if k < nx
+            push!(ref, (value = 0.8878973801786, kind = :attained,
+                source = "Report 14 validates the lower endpoint for the Duffing orbit with two neutral multipliers in Parker & Goluskin, arXiv:2510.14870 §3.1"))
+        else
+            push!(ref, (value = -δ, kind = :sharp, source = "The sum of all four LEs equals the constant divergence −δ"))
+        end
         notes = "Forced Duffing as autonomous 4D system with (x₃,x₄) on the unit circle. Repo uses SignSymmetry sparsity " *
                 "and the parity-reduced bases in `ansatz`; the naive baseline mirrors that."
     else
@@ -109,11 +115,18 @@ function lyapunov_sum(; system = :duffing, k = 1, degx = 4, degz = 2)
         syms = [(name = "Lorenz (x,y,z)→(−x,−y,z) with its tangent action", perm = collect(1:nx+m), sign = sl),
                 (name = "projective z → −z", perm = collect(1:nx+m), sign = [fill(1, nx); fill(-1, m)])]
         λ0 = (-11 + sqrt(1201)) / 2
-        push!(ref, (value = λ0, kind = :sharp, source = "unstable eigenvalue of the origin (−11+√1201)/2; the max over invariant measures of the leading LE is ≥ this, presumably equal"))
-        push!(ref, (value = 0.9056, kind = :estimate, source = "leading LE of the chaotic attractor (not reachable by a global bound: origin dominates)"))
+        if k == 1
+            push!(ref, (value = λ0, kind = :sharp,
+                source = "The unstable eigenvalue of Df(0) attains the global upper bound in Oeri & Goluskin, arXiv:2212.07565 §3.1"))
+            push!(ref, (value = 0.9056, kind = :estimate, source = "Leading LE on the chaotic attractor (numerical)"))
+        elseif k == 2
+            push!(ref, (value = λ0 - β, kind = :attained,
+                source = "Sum of the two largest eigenvalues of Df(0), (−11+√1201)/2 and −8/3 (Oeri thesis §11.2)"))
+        else
+            push!(ref, (value = -σ - 1 - β, kind = :sharp, source = "The sum of all three LEs equals the constant divergence −σ−1−β"))
+        end
         notes = "Lorenz is not in the repo or the paper; formulation follows Prop. 2.6 with a trapping ball: " *
-                "W = x²+y²+(z−38)² has LW < 0 outside an ellipsoid on which max W ≈ 1540.3 < 1600, so Ω is forward invariant. " *
-                "Any valid bound is ≥ 11.8277 because the origin is an invariant set."
+                "W = x²+y²+(z−38)² has LW < 0 outside an ellipsoid on which max W ≈ 1540.3 < 1600, so Ω is forward invariant."
     end
     make_problem(; name = "lyapunov_sum", kind = :lyapunov, params = (; system, k, degx, degz),
         n = nx + m, varnames = [["x$i" for i in 1:nx]; ["z$(join(s))" for s in S]],

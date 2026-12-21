@@ -26,7 +26,7 @@ function barrier_time(; degree = 6, μ = 1, T = 2, center = (0, 1), r0 = 1 // 4,
         n = 2, nvars = 3, varnames = ["x", "y", "t"], dynamics = dyn, observable = pvar(1),
         direction = :upper, sets = (Ω = Ωt, Ωt = Ωt, Ωx = Ωx, X0 = X0), degree,
         time = (index = 3, T = T),
-        reference = [(value = est, kind = :estimate, source = "max x(t) over 400 RK4 trajectories from X0 (lower estimate; bound must be ≥)")],
+        reference = [(value = est, kind = :estimate, source = "Sampled maximum x(t) over 396 RK4 trajectories from X0")],
         notes = "Van der Pol μ=$μ. Trajectories from X0 stay well inside Ω (checked in test_problems.jl; max x²+y² ≈ 4.05 < R2=$R2), " *
                 "so Ω-restricted conditions are valid. Time is variable 3; the time-average-free 'kind = :barrier' " *
                 "conditions are in README §4. No symmetries (X0 breaks x→−x).")
@@ -40,5 +40,5 @@ function _vdp_reference(dyn, center, r0, T)
             best = max(best, x[1])
         end
     end
-    round(best; digits = 6)
+    best
 end

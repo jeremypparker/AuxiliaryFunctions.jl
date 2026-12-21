@@ -57,6 +57,7 @@ end
         P = lorenz_mean()
         @test P.n == 3 && P.direction == :upper
         @test any(r -> r.kind == :sharp && r.value == 27, P.reference)
+        @test ref_check(lorenz_mean(ρ = 1), 0) == ""
         @test eval_f(P.dynamics, [1.0, 2.0, 3.0]) ≈ [10.0, 28 - 2 - 3, 2 - 8]
         # reference validity check used by the bench worker
         Pz2 = lorenz_mean(degree = 8, observable = :z2)
@@ -77,6 +78,7 @@ end
         direct = [(x[mod1(i + 1, 10)] - x[mod1(i - 2, 10)]) * x[mod1(i - 1, 10)] - x[i] + 8 for i in 1:10]
         @test eval_f(P.dynamics, x) ≈ direct
         @test any(c -> c.by == :quadratic, P.conserved)
+        @test startswith(ref_check(P, 31), "REF-VIOLATION")
     end
 
     @testset "P3 kolmogorov" begin
@@ -88,6 +90,8 @@ end
         end
         P = kolmogorov(kx = 1, ky = 4)
         @test P.n == 26
+        @test ref_check(P, P.laminar_dissipation) == ""
+        @test startswith(ref_check(P, P.laminar_dissipation + 1//100), "REF-VIOLATION")
     end
 
     @testset "P4 ks_galerkin" begin
@@ -157,8 +161,20 @@ end
         λ = eigvals(A)
         sums = [λ[i] + λ[j] for i in 1:4 for j in i+1:4]
         @test sort(eigvals(C2f); by = z -> (real(z), imag(z))) ≈ sort(sums; by = z -> (real(z), imag(z))) atol = 1e-8
-        P = lyapunov_sum(system = :lorenz, k = 1, degx = 2, degz = 2)
-        @test any(r -> r.kind == :sharp && abs(r.value - 11.8277) < 1e-3, P.reference)
+        # Compare the references with the ordered eigenvalues of Df at the origin.
+        λ0 = sort(eigvals([-10.0 10 0; 28 -1 0; 0 0 -8/3]); rev = true)
+        for k in 1:3
+            P = lyapunov_sum(system = :lorenz, k = k, degx = 2, degz = 2)
+            expected = sum(λ0[1:k])
+            kind = k == 2 ? :attained : :sharp
+            @test any(r -> r.kind == kind && r.value ≈ expected, P.reference)
+            @test ref_check(P, expected) == ""
+            @test startswith(ref_check(P, expected - 1e-3), "REF-VIOLATION")
+        end
+        P = lyapunov_sum(system = :lorenz, k = 2, degx = 2, degz = 2)
+        @test ref_check(P, 9.161056786796925) == ""
+        # Both values display as 9.1610568 in the summary.
+        @test startswith(ref_check(P, 9.161056783; rtol = 0), "REF-VIOLATION")
         P = lyapunov_sum(system = :duffing, k = 1, degx = 4, degz = 2)
         @test any(r -> r.kind == :bound && abs(r.value - 0.887897) < 1e-5, P.reference)
     end
@@ -248,11 +264,14 @@ end
         @test abs(les.λ[3]) < 0.03 && les.λ[1] > 0.05                 # zero pair; chaotic
         @test les.energy_drift < 1e-5
         @test all(isfinite, P.spectrum.lyapunov_exponents.λ)
-        # references: orbit/chaotic-sea values never exceed the declared estimates' ordering
+        # The validated orbit supplies a floor. The finite-time estimate is diagnostic.
         for k in (1, 2, 3)
             Pk = lyapunov_hamiltonian(k = k)
-            est = [r.value for r in Pk.reference if r.kind == :estimate]
-            @test !isempty(est) && all(>(0), est)
+            floor = only(r.value for r in Pk.reference if r.kind == :attained)
+            est = only(r.value for r in Pk.reference if r.kind == :estimate)
+            @test 0 < floor < est
+            @test ref_check(Pk, floor) == ""
+            @test startswith(ref_check(Pk, floor - 1e-3), "REF-VIOLATION")
         end
     end
 
