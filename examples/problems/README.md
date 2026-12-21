@@ -86,7 +86,7 @@ and time is a separate variable with index `P.time.index` (`ṫ = 1`).
 | `time` | `nothing`, or `(index, T)` for time-dependent problems on `[0, T]` |
 | `conserved` | Vector of `(name, poly, by)`: `poly` is exactly conserved by the part `by ∈ (:quadratic, :all)` of f (`:quadratic` = only the B terms) |
 | `symmetries` | metadata only (section 5) |
-| `reference` | Vector of `(value, kind, source)` with `kind ∈ (:sharp, :bound, :estimate, :exact)`: `:sharp` = known optimal value of this relaxation family's limit, `:bound` = a published or repo bound at this degree, `:estimate` = simulation value the bound must not cross |
+| `reference` | Vector of `(value, kind, source)`. A `:sharp` reference gives the known optimum. An `:attained` reference gives a value on a particular orbit or invariant set, or a conservative endpoint from its validation. For either kind, the benchmark checks a floor for upper bounds and a ceiling for lower bounds, using the stored values before display rounding. Published and historical solver bounds (`:bound`) and empirical estimates (`:estimate`) are for comparison only. |
 | `notes` | free text |
 
 ## 4. The four kinds
@@ -169,12 +169,12 @@ described in `notes` only.
 | `lorenz_mean.jl` | time average | `degree`, `observable ∈ (:z, :x2, :z2)` | V deg 2..8, global | upper | ⟨z⟩ ≤ 27 sharp (degree 2) |
 | `lorenz96.jl` | time average | `n`, `degree`, `F=8`, `observable ∈ (:energy, :x1sq)` | V deg 2/4, global | upper | :energy: F²/2 = 32 sharp (equilibrium x=F) |
 | `kolmogorov.jl` | time average | `kx, ky` (ky ≥ 4) | V deg 2, global | lower (dissipation) | 0.10345871 (1,4); 0.06705617 (4,4); 0.05916 (5,5) |
-| `ks_galerkin.jl` | time average | `N`, `degree`, `ν=4/49` | V deg 2/4, global | upper (energy) | none pinned |
-| `barrier_time.jl` | barrier | `degree`, `T=2`, X0 disk | V(t,x) deg 2..20 on Ω×[0,T] | upper (max x) | simulation 1.698217 |
-| `lyapunov_sum.jl` | lyapunov | `system ∈ (:duffing, :lorenz)`, `k`, `degx`, `degz` | repo bases | upper | Duffing 0.887897; Lorenz 11.82772 (origin) |
-| `lyapunov_hamiltonian.jl` | lyapunov | `k ∈ 1:3`, `degx`, `degz`, `E=3` | repo Hamiltonian bases (even z) | upper | Benettin sums of top k LEs (chaotic sea) |
+| `ks_galerkin.jl` | time average | `N`, `degree`, `ν=4/49` | V deg 2/4, global | upper (energy) | DNS estimate 10.7628 for N ≥ 8 |
+| `barrier_time.jl` | barrier | `degree`, `T=2`, X0 disk | V(t,x) deg 2..20 on Ω×[0,T] | upper (max x) | sampled RK4 maximum |
+| `lyapunov_sum.jl` | lyapunov | `system ∈ (:duffing, :lorenz)`, `k`, `degx`, `degz` | repo bases | upper | Duffing's orbit gives a floor of ≈0.88789738 for k=1,2,3. Lorenz has a sharp value of 11.82772345 for k=1 and a floor of 9.16105678 for k=2. Each full sum equals the divergence. |
+| `lyapunov_hamiltonian.jl` | lyapunov | `k ∈ 1:3`, `degx`, `degz`, `E=3` | repo Hamiltonian bases (even z) | upper | validated axial-orbit floor 0.0774 and finite-time Benettin/QR estimates |
 | `lorenz_chain.jl` | time average | `n` (units, 3n states), `degree`, `observable ∈ (:z1, :x1sq)`, `κ=1`, `vlocal` | V deg 2/4, global (`vlocal`: neighbouring units only) | upper | none (no symmetry; locally coupled control for term sparsity) |
-| `period_lorenz.jl` | period | `degree` = d → (d, d, 2d) | repo bases | lower (period) | 1.5586522 (shortest UPO) |
+| `period_lorenz.jl` | period | `degree` = d → (d, d, 2d) | repo bases | lower (period) | 1.5586522107161747 (AB orbit) |
 
 `bench/test_problems.jl` checks every file: exact coefficients, quadratic/term forms agree,
 declared conserved quantities are conserved exactly, declared symmetries are exact for

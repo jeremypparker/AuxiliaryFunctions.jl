@@ -37,7 +37,7 @@ function ks_galerkin(; N = 8, degree = 2, ν = 4 // 49)
         conserved = [(name = "Σb²", poly = sumsq(1:N), by = :quadratic)],
         symmetries = [(name = "x-shift by π: b_k → (−1)^k b_k", perm = collect(1:N), sign = [(-1)^k for k in 1:N])],
         reference = (ν == 4 // 49 && N >= 8) ? [(value = 10.7628, kind = :estimate,
-            source = "IF-RK4 DNS of this truncation (N=8,16,32 agree to 1e-5): attracting state from small random data; bounds must be ≥")] : [],
+            source = "IF-RK4 time averages from small random initial data (N=8,16,32 agree to 1e-5)")] : [],
         notes = "ν=$ν, L=2π/√ν. Linearly unstable modes k ≤ $kmax. Odd subspace removes translations; the remaining " *
                 "discrete symmetry b_k → (−1)^k b_k (shift by half a period) is listed. Quadratic V = background method. " *
                 "No literature value is pinned for this exact normalisation; see Goluskin & Fantuzzi, Nonlinearity 32 (2019) " *

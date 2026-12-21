@@ -82,7 +82,8 @@ function period_lorenz(; degree = 3, da = degree, db = degree, dc = 2degree)
     repo = Dict((3, 3, 6) => 1128 // 1, (4, 4, 8) => 888 // 1, (5, 5, 10) => 488 // 1, (6, 6, 12) => 325 // 1,
                 (7, 7, 14) => 15559 // 10, (8, 8, 16) => 14626 // 100)
     pf(C) = 6π / sqrt(Float64(C))
-    ref = Any[(value = 1.5586522, kind = :sharp, source = "period of the shortest Lorenz UPO (AB), Viswanath 2003")]
+    ref = Any[(value = 1.5586522107161747, kind = :attained,
+               source = "Period of the Lorenz AB orbit, Viswanath, Physica D 190 (2004), p. 121")]
     if haskey(repo, (da, db, dc))
         C = repo[(da, db, dc)]
         push!(ref, (value = pf(C), kind = :bound, C = C,

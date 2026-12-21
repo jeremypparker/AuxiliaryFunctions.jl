@@ -180,15 +180,15 @@ end
 """
     ref_check(P, bound; rtol = 1e-6) -> String
 
-Validity check of a computed bound against `P.reference` entries of kind `:sharp`,
-`:estimate` or `:exact` (values attained by some invariant set / trajectory, so no valid
-bound may cross them). Returns "" if fine, else "REF-VIOLATION: ...".
+Check the unrounded bound against `:attained` witnesses and `:sharp` optima.
+A witness is a floor for an upper bound and a ceiling for a lower bound.
+Returns "" if the check passes or "REF-VIOLATION: ..." if it fails.
 """
 function ref_check(P, bound; rtol = 1e-6)
     (bound isa Real && isfinite(bound)) || return ""
     for r in P.reference
-        r.kind in (:sharp, :estimate, :exact) || continue
-        v = Float64(r.value); tol = rtol * max(1.0, abs(v))
+        r.kind in (:attained, :sharp) || continue
+        v = r.value; tol = rtol * max(1, abs(v))
         if P.direction == :upper && bound < v - tol
             return "REF-VIOLATION: upper bound $(bound) < $(r.kind) value $(v)"
         elseif P.direction == :lower && bound > v + tol

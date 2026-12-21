@@ -71,8 +71,9 @@ function kolmogorov(; kx = 1, ky = 4, degree = 2, ν = 1 // 30, forcing = -2)
         quarter_shift(half, 2, "y-shift by π/2: a_k → i^{k_y} a_k (the forcing has period π/2 in y)"),
     ]
     known = Dict((1, 4) => 0.10345870526, (4, 4) => 0.06705617216, (5, 5) => 0.0591600050)
-    ref = Any[(value = Float64(Dlam), kind = :estimate, source = "laminar dissipation D_lam = 2F²/(ν·16²) (upper end; bound must be ≤)")]
-    haskey(known, (kx, ky)) && push!(ref, (value = known[(kx, ky)], kind = :bound,
+    ref = Any[(value = Dlam, kind = :attained, source = "Laminar equilibrium a_(0,4) = F/(16ν), with dissipation 2F²/(ν·16²)")]
+    degree == 2 && ν == 1 // 30 && forcing == -2 && haskey(known, (kx, ky)) &&
+        push!(ref, (value = known[(kx, ky)], kind = :bound,
         source = "julia_d1_prototype dense.csv/dense_full.csv (quadratic V, MOSEK)"))
     make_problem(; name = "kolmogorov", kind = :time_average, params = (; kx, ky, degree, ν, forcing),
         n, varnames, dynamics = dyn, observable = Φ, direction = :lower,
