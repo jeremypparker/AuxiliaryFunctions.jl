@@ -1,5 +1,52 @@
 # Compiler and passes
 
+## Leading-degree kernels
+
+Before building decision tables, the compiler looks for an inequality with
+residual `a * Lie(V) + R`, where `a` is a nonzero constant, `V` is declared
+with a state-only `Poly` ansatz, and `R` consists of known and scalar-decision
+polynomial terms. The condition must hold on the whole state space or on a
+cylinder over a sphere in separate variables. A parametric slope may contribute
+known and scalar-decision terms, with a degree bound valid for all parameter
+values.
+
+Let `f_r` be the highest homogeneous part of the state field and `V_d` the
+highest remaining homogeneous part of the auxiliary function. When the only
+possible term of state degree `D = d + r - 1` is `a * Lie_fᵣ(V_d)`, evaluate
+the residual at `t*x` for a fixed point of the other variables, divide by
+`t^D`, and take `t → +∞`. The resulting form must be nonnegative at every
+`x`. An odd form changes sign under `x → -x`, so it must vanish. For even
+`D`, the compiler makes the same deduction only if it verifies
+`div(f_r) = 0` and `x ⋅ f_r = 0`. The divergence theorem gives zero
+integral of `Lie_fᵣ(V_d)` on the unit ball, forcing the nonnegative form to
+vanish there and hence identically. Once a degree is treated, a smaller degree
+can be treated only if all competing terms, including the Lie derivatives of
+higher-degree kernel elements under the lower parts of the field, lie strictly
+below its candidate leading degree. Every feasible certificate already
+satisfies these equations.
+
+The compiler streams homogeneous Lie columns and uses exact singleton rows
+where available. In the remaining sparse system a modular rank supplies a lower
+bound on the rational rank, and exact verification of a rational basis with
+independent free coordinates proves the matching upper bound. Declared
+signed-permutation symmetries use invariant orbit coordinates after exact
+equivariance checks. For a transitive cyclic generator, only monomials
+divisible by a fixed state variable need to be visited to find the orbits.
+
+State localisers, state ideals, general fibre ansätze, linear actions,
+parameter-dependent Lie terms and Gram margins can leave this step
+inapplicable. A negative Gram margin can allow an indefinite Gram matrix. The compiler
+keeps the original ansatz whenever the hypotheses, arithmetic or work budget
+prevent certification. The sphere-cylinder argument applies directly on the
+sphere, so it composes with [`Homogenise`](@ref), which handles the
+certificate representation later. Other conditions sharing `V` can still
+use localisers, ideals or parameter updates.
+
+Use `AuxModel(...; top_kernel = false)` or `compile_ir(m; top_kernel = false)`
+for a baseline. `report(m)` and `stats(m).top_kernel` record the proof status
+and the initial decision counts before and after the restriction, including
+the usual symmetry reduction in both counts.
+
 ## From model to solution
 
 1. **Model.** Declare dynamics and auxiliary functions on an [`AuxModel`](@ref). `condition!` records polynomial identities and inequalities over semialgebraic sets. JuMP holds scalar and PSD decisions, parameters and objectives.

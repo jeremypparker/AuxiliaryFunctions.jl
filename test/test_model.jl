@@ -37,7 +37,7 @@ end
     V = auxfunction!(m, :V, Poly(x; deg = 2))
     @variable(m, B)
     condition!(m, B - x[3] - Lie(V) >= 0)
-    ir = AF.build_ir(AF.aux(m), Rational{Int}, AF.PackedMono{16})
+    ir = AF.build_ir(AF.aux(m), Rational{Int}, AF.PackedMono{16}; top_kernel = false)
     c = ir.conditions[1]
     @test size(c.C, 2) == 1 + 10 + 1            # one, 10 V coefficients, B
     # the column of V's x1² element is -Lie(x1²) = -2x1·10(x2-x1)
@@ -57,7 +57,7 @@ end
     V = auxfunction!(m, :V, Poly(x; deg = 2))
     @variable(m, B)
     condition!(m, B - x[3] - Lie(V) >= 0)
-    ir = AF.build_ir(AF.aux(m), Rational{Int}, AF.PackedMono{16})
+    ir = AF.build_ir(AF.aux(m), Rational{Int}, AF.PackedMono{16}; top_kernel = false)
     run_pass!(Cancellation(), ir)
     # 10 V coefficients + B; cubic rows force V₂ ∈ span{x², y²+z²}: 4 constraints; the constant is free
     @test AF.nreduced(ir) == 11 - 5               # the unused V constant is fixed to 0 as well
@@ -70,7 +70,7 @@ end
     V = auxfunction!(m, :V, Poly(x; deg = 2))
     @variable(m, B)
     condition!(m, B - x[3] - Lie(V) >= 0)
-    ir = AF.build_ir(AF.aux(m), Rational{Int}, AF.PackedMono{16})
+    ir = AF.build_ir(AF.aux(m), Rational{Int}, AF.PackedMono{16}; top_kernel = false)
     # invariant monomials of degree ≤ 2 under (x,y,z) ↦ (−x,−y,z): 1, z, x², xy, y², z²
     @test length(ir.functions[1].coords) == 6
     run_pass!(CheckSymmetry(), ir)

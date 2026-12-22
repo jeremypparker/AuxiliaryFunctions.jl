@@ -111,7 +111,7 @@ Computed mod p, lifted by rational reconstruction and verified exactly;
 returns `nothing` if lifting/verification fails, and throws
 `InfeasibleCancellation` if the system forces 1 = 0.
 """
-function exact_kernel(L::SparseMatrixCSC{T,Int}) where {T}
+function exact_kernel(L::SparseMatrixCSC{T,Int}; maxwork::Int = typemax(Int)) where {T}
     m, n = size(L)
     involved = falses(n)
     for j in 1:n
@@ -138,6 +138,9 @@ function exact_kernel(L::SparseMatrixCSC{T,Int}) where {T}
     if involved[1] && haskey(E.pivots, Int32(length(order)))
         throw(InfeasibleCancellation())
     end
+    # Back substitution stores one dense work vector per involved free coordinate.
+    w = length(order) - rank(E)
+    w > 0 && length(order) > maxwork ÷ w && return nothing
     free, vecs = kernel_modp(E)
     # lift
     Ik = Int[]; Jk = Int[]; Vk = T[]

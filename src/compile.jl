@@ -1,15 +1,18 @@
 # JuMP attachment, the compile driver and result queries.
 
 """
-    AuxModel(optimizer = nothing) -> JuMP.Model
+    AuxModel(optimizer = nothing; add_bridges = true, top_kernel = true) -> JuMP.Model
 
 An ordinary JuMP model carrying an operator-level `AuxProblem` in
 `model.ext[:aux]`. Conditions are compiled to a reduced conic program inside
 the optimize hook (or explicitly with `compile!`).
+Set `top_kernel = false` to disable the certified pre-build restriction of
+eligible polynomial ansätze (see [Leading-degree kernels](@ref)).
 """
-function AuxModel(optimizer = nothing; add_bridges::Bool = true)
+function AuxModel(optimizer = nothing; add_bridges::Bool = true, top_kernel::Bool = true)
     m = optimizer === nothing ? JuMP.Model() : JuMP.Model(optimizer; add_bridges = add_bridges)
     m.ext[:aux] = AuxProblem()
+    m.ext[:aux].options[:top_kernel] = top_kernel
     JuMP.set_optimize_hook(m, _aux_optimize_hook)
     return m
 end
@@ -51,23 +54,25 @@ function _aux_optimize_hook(m::JuMP.Model; kwargs...)
 end
 
 """
-    compile_ir(m; T = Rational{Int}, passes = nothing) -> ProblemIR
+    compile_ir(m; T = Rational{Int}, passes = nothing, top_kernel = ...) -> ProblemIR
 
 Build the exact IR and run the pass pipeline without touching the JuMP model.
 Coefficients start in checked `Rational{Int}`; on overflow the whole build is
 redone in `Rational{BigInt}`.
+The `top_kernel` keyword overrides the model's pre-build setting for this call.
 """
-function compile_ir(m; T::Type = Rational{Int}, passes = nothing)
+function compile_ir(m; T::Type = Rational{Int}, passes = nothing,
+        top_kernel::Bool = get(aux(m).options, :top_kernel, true))
     p = aux(m)
     B = choose_width(p)
     pl = passes !== nothing ? passes : p.passes !== nothing ? p.passes : default_passes()
     try
-        ir = build_ir(p, T, PackedMono{B})
+        ir = build_ir(p, T, PackedMono{B}; top_kernel)
         run_passes!(ir, pl)
         return ir
     catch e
         if T !== Rational{BigInt} && (e isa OverflowError || e isa InexactError)
-            return compile_ir(m; T = Rational{BigInt}, passes = passes)
+            return compile_ir(m; T = Rational{BigInt}, passes, top_kernel)
         end
         rethrow()
     end
@@ -216,6 +221,7 @@ end
 Size information about the compiled problem (for reports and benchmark rows):
 `n_psd_blocks, max_block, n_rows, n_dropped, n_decisions, n_reduced, build_s, lower_s, coefftype, lossy`.
 `lossy` lists the passes that may have weakened the bound (e.g. `TermSparsity` in `:chordal` mode).
+`top_kernel` records the pre-build proof status, decision counts and timings.
 """
 function stats(m)
     cp = compiled(m)
@@ -227,7 +233,7 @@ function stats(m)
         n_dropped = sum(c.ndropped for c in cp.conditions; init = 0),
         n_decisions = length(cp.ir.dec) - 1, n_reduced = nreduced(cp.ir),
         build_s = cp.build_seconds, lower_s = cp.lower_seconds, coefftype = cp.coefftype,
-        lossy = lossy_passes(cp.ir))
+        lossy = lossy_passes(cp.ir), top_kernel = get(cp.ir.options, :top_kernel, nothing))
 end
 
 "Print a human-readable report of the compiled problem (IR, passes, block sizes)."
