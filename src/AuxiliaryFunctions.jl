@@ -35,6 +35,7 @@ include("ir/linalg.jl")
 include("model/quad.jl")
 include("ir/orbit_build.jl")
 include("ir/kernel_rows.jl")
+include("ir/top_kernel.jl")
 
 include("passes/passes.jl")
 include("passes/gram_basis.jl")

@@ -14,7 +14,7 @@ l96(n; F = 8) = QuadraticDynamics(fill(F, n), [(i, i, -1) for i in 1:n],
 
 "Upper bound on ⟨x₁²+…⟩/n style observable with V of degree `deg`; returns (bound, model)."
 function l96_bound(n, deg; sym = true, passes = nothing, obs = x -> sum(x[i]^2 for i in 1:n) / (2n))
-    m = AuxModel(quiet())
+    m = AuxModel(quiet(); top_kernel = false)
     x = state!(m, l96(n))
     sym && symmetry!(m, shift(n))
     passes === nothing || set_passes!(m, passes)

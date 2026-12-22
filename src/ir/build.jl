@@ -299,9 +299,9 @@ end
 
 Compile the operator-level problem into exact sparse affine maps.
 """
-function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B}
+function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}};
+        top_kernel::Bool = get(prob.options, :top_kernel, true)) where {T,B}
     dyn = prob.dynamics === nothing ? nothing : to_kernel(lie_dynamics(prob), T, PackedMono{B})   # + fibres
-    dec = DecisionInfo()
     cache = OrbitCache{B}()
     orbit_mode = uses_orbit_rows(prob)
     linear_mode = has_linear_action(prob.symmetries)
@@ -317,12 +317,37 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
         equivariant(dyn, LG, T, PackedMono{B}) ||
             throw(ArgumentError("declared linear symmetry is not a symmetry of the extended dynamics (equivariance fails); include the action on any moving fibre variables"))
     end
+    if orbit_mode && dyn !== nothing
+        equivariant(dyn, G, T, PackedMono{B}) ||
+            throw(ArgumentError("declared symmetry is not a symmetry of the dynamics (equivariance fails)"))
+    end
+    dec = DecisionInfo()
     seeds = SeedTable{T,B}[]
     tables = ElementTable{T,B}[]
     offsets = Int[]
     funs = FunctionIR{T,B}[]
+    ctx = BuildCtx{T,B,typeof(dyn)}(prob, dyn, tables, offsets, dec, Dict{JuMP.VariableRef,Int}(),
+        IdDict{KP,SPoly{T,B}}(), MonoWork())
+    kt = time_ns()
+    reduced = Dict{Int,ElementTable{T,B}}()
+    kernels = NamedTuple[]
+    reason = "disabled"
+    if top_kernel
+        eligible = T <: Rational && !linear_mode
+        top_group = G
+        if eligible && !isempty(signed) && !orbit_mode && dyn !== nothing
+            top_group = SymGroup(signed; nvars = length(prob.vars))
+            eligible = equivariant(dyn, top_group, T, PackedMono{B})
+        end
+        if eligible && !isempty(signed)
+            eligible = all(g -> all(edge -> (first(edge) <= prob.nstates) == (last(edge) <= prob.nstates),
+                action_edges(g)), signed)
+        end
+        reduced, kernels, reason = _top_tables(ctx, top_group, eligible)
+    end
+    kernel_seconds = (time_ns() - kt) / 1e9
     for f in prob.functions
-        tab = ansatz_elements(f.ansatz, T, PackedMono{B}, prob.interval)
+        tab = get!(() -> ansatz_elements(f.ansatz, T, PackedMono{B}, prob.interval), reduced, f.id)
         if orbit_mode
             tab, st = symmetrize_table_orbit(tab, G)
             push!(seeds, st)
@@ -332,20 +357,16 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
             tab = symmetrize_table(tab, signed, cache)
         end
         push!(tables, tab)
-        push!(offsets, length(dec) - 1 + 1)   # element k ↦ decision offset + k
+        push!(offsets, length(dec))           # element k ↦ decision offset + k
         first_ = length(dec) + 1
         for k in eachindex(tab.elements)
             push_decision!(dec, :aux, nothing, f.id, k)
         end
         push!(funs, FunctionIR{T,B}(f.name, tab, first_:length(dec)))
     end
-    offsets = [fn.coords.start - 1 for fn in funs]
-    ctx = BuildCtx{T,B,typeof(dyn)}(prob, dyn, tables, offsets, dec, Dict{JuMP.VariableRef,Int}(),
-        IdDict{KP,SPoly{T,B}}(), MonoWork())
+    empty!(reduced)
     conds = ConditionIR{T,B}[]
     if orbit_mode
-        dyn === nothing || equivariant(dyn, G, T, PackedMono{B}) ||
-            throw(ArgumentError("declared symmetry is not a symmetry of the dynamics (equivariance fails)"))
         built = [build_condition_orbit(ctx, c, G, seeds) for c in prob.conditions]
         N = length(dec)
         for (c, (monos, cols, par)) in zip(prob.conditions, built)
@@ -374,11 +395,18 @@ function build_ir(prob::AuxProblem, ::Type{T}, ::Type{PackedMono{B}}) where {T,B
         end
     end
     H = sparse(1:N, 1:N, ones(T, N), N, N)
-    return ProblemIR{T,B}(length(prob.vars), prob.nstates, prob.tvar, [v.name for v in prob.vars],
+    ir = ProblemIR{T,B}(length(prob.vars), prob.nstates, prob.tvar, [v.name for v in prob.vars],
         dec, H, conds, funs, copy(prob.symmetries), PassRecord[], Dict{Symbol,Any}(:dynamics => prob.dynamics,
             :interval => prob.interval, :linear_group => LG, :linear_projection => projection,
             :forced_zeros => copy(get(prob.options, :forced_zeros, Any[])),
             :gram_scales => get(prob.options, :gram_scales, nothing)))
+    after = N - 1
+    before = after + sum(k -> k.rank, kernels; init = 0)
+    status = !top_kernel ? :disabled : isempty(kernels) ? :skipped : :certified
+    ir.options[:top_kernel] = (; status, before, after, kernels, seconds = kernel_seconds, reason)
+    summary = status == :certified ? "$before → $after decisions (exact)" : "$status ($reason)"
+    log!(ir, "TopKernel", kernel_seconds, summary; ir.options[:top_kernel]...)
+    return ir
 end
 
 "Keep the slope columns on the same row and decision maps as the base expression."
